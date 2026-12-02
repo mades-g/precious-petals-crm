@@ -1,0 +1,45 @@
+.options {
+  padding: 0;
+  border: 1px solid #e5e5dd;
+  border-radius: 9px;
+  background-color: #fffefa;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(78px, 32%);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.row + .row {
+  border-top: 1px solid #e5e5dd;
+}
+
+.option {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.option label {
+  overflow-wrap: anywhere;
+}
+
+.price {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.price label {
+  color: #526053;
+  font-size: 11px;
+}
+
+.price input {
+  min-width: 0;
+}

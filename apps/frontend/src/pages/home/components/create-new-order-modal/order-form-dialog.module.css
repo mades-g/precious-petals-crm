@@ -1,0 +1,328 @@
+.dialog:global(.rt-BaseDialogContent) {
+  --form-ink: #25332a;
+  --form-muted: #536053;
+  --form-green: #294b36;
+  --form-line: #e5e5dd;
+  display: flex;
+  max-height: min(780px, calc(100dvh - 48px));
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #e5dfd0;
+  border-radius: 15px;
+  background-color: #fffefa;
+  color: var(--form-ink);
+  font-size: 14px;
+}
+
+:global(.rt-BaseDialogScrollPadding):has(> .dialog) {
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 24px 16px;
+}
+
+.dialog :is(a, button, input, summary):focus-visible {
+  outline: 2px solid #53765c;
+  outline-offset: 2px;
+}
+
+.header {
+  flex: none;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid #e5dfd0;
+  background-color: #f1ede2;
+}
+
+.titleRow {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.header .title {
+  margin: 0;
+  color: var(--form-ink);
+  font: 400 clamp(28px, 5.5vw, 39px) / 1.03 Georgia, "Times New Roman", serif;
+  letter-spacing: -.042em;
+  outline: none;
+}
+
+.header .description {
+  margin: 6px 0 0;
+  color: #4d594a;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.close {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #dedbce;
+  border-radius: 8px;
+  background-color: #f9f7ef;
+  color: var(--form-green);
+  cursor: pointer;
+}
+
+.close:hover:not(:disabled) {
+  background-color: #e8eee4;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 15px;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  min-width: 0;
+  min-height: 31px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #556151;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.steps li[aria-current="step"] {
+  border-color: #d3dfd0;
+  background-color: #e5ede1;
+  color: #274b34;
+  font-weight: 650;
+}
+
+.stepNumber {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background-color: #e6e2d4;
+  color: #4c5747;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps li[aria-current="step"] .stepNumber {
+  background-color: #294b36;
+  color: #fdfcf7;
+}
+
+.body {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 19px 24px 22px;
+}
+
+.body form {
+  min-width: 0;
+}
+
+.heightTransition {
+  /* Clip the painting without shortening the scroll range of the focused field. */
+  clip-path: inset(-4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage {
+    animation: stageEnter 160ms ease-out;
+  }
+}
+
+@keyframes stageEnter {
+  from {
+    opacity: .8;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stageIntro {
+  margin-bottom: 14px;
+}
+
+.stageIntro h2 {
+  color: var(--form-ink);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.3;
+  outline: none;
+}
+
+.stageIntro p {
+  margin-top: 4px;
+  color: var(--form-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.footer {
+  flex: none;
+  padding: 12px 24px;
+  border-top: 1px solid var(--form-line);
+  background: #fffefa;
+}
+
+.footerActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.error {
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border: 1px solid #edd6cf;
+  border-radius: 6px;
+  background-color: #fbefeb;
+  color: #89392a;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.primaryButton,
+.secondaryButton {
+  display: inline-flex;
+  box-sizing: border-box;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid #294b36;
+  border-radius: 8px;
+  background-color: #294b36;
+  color: #fffefa;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background-color: #203c2b;
+}
+
+.secondaryButton {
+  border-color: #e0e2d9;
+  background-color: #fffefa;
+  color: #294b36;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background-color: #edf2e8;
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.close:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+.primaryButton svg,
+.secondaryButton svg {
+  flex: none;
+}
+
+@media (max-width: 600px) {
+  :global(.rt-BaseDialogScrollPadding):has(> .dialog) {
+    padding: 8px;
+  }
+
+  .dialog:global(.rt-BaseDialogContent) {
+    max-height: calc(100dvh - 16px);
+    border-radius: 12px;
+  }
+
+  .header {
+    padding: 13px 13px 9px;
+  }
+
+  .header .description {
+    font-size: 12px;
+  }
+
+  .steps {
+    gap: 2px;
+    margin-top: 9px;
+  }
+
+  .steps li {
+    gap: 3px;
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+
+  .stepNumber {
+    width: 14px;
+    height: 14px;
+    font-size: 9px;
+  }
+
+  .body {
+    padding: 12px 13px 15px;
+  }
+
+  .footer {
+    padding: 9px 13px;
+  }
+
+  .primaryButton {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 400px) {
+  .steps li {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding-inline: 1px;
+    text-align: center;
+  }
+}
+
+@media (max-height: 440px) {
+  .dialog:global(.rt-BaseDialogContent) {
+    display: block;
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  :global(.rt-BaseDialogScrollPadding):has(> .dialog) {
+    padding-block: 8px;
+  }
+
+  .header {
+    padding-top: 10px;
+  }
+
+  .body {
+    overflow: visible;
+  }
+}

@@ -1,0 +1,62 @@
+.badge {
+  --badge-bg: #eef0e9;
+  --badge-border: #8a9588;
+  --badge-ink: #303c34;
+  display: inline-flex;
+  box-sizing: border-box;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--badge-border);
+  border-radius: 6px;
+  background-color: var(--badge-bg);
+  color: var(--badge-ink);
+  font-size: .75rem;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: normal;
+  vertical-align: middle;
+}
+
+.badge svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.badge[data-tone="waiting"] {
+  --badge-bg: #f5e8ca;
+  --badge-border: #a08348;
+  --badge-ink: #553500;
+}
+
+.badge[data-tone="chosen"] {
+  --badge-bg: #e1ebf2;
+  --badge-border: #748da0;
+  --badge-ink: #213d55;
+}
+
+.badge[data-tone="production"] {
+  --badge-bg: #ede6f3;
+  --badge-border: #9681a6;
+  --badge-ink: #483457;
+}
+
+.badge[data-tone="ready"] {
+  --badge-bg: #e0ecdd;
+  --badge-border: #76967d;
+  --badge-ink: #234332;
+}
+
+.badge[data-tone="complete"] {
+  --badge-bg: #3c5446;
+  --badge-border: #3c5446;
+  --badge-ink: #f9fcf6;
+}
+
+.badge[data-tone="cancelled"] {
+  --badge-bg: #f6e5df;
+  --badge-border: #ae7f72;
+  --badge-ink: #692d23;
+}

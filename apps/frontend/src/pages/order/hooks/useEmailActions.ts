@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { READY_CONTACT_QUERY_KEY } from "@/api/get-ready-contacted-orders";
 import { pb } from "@/services/pb/client";
 import { COLLECTIONS } from "@/services/pb/constants";
 import {
@@ -61,35 +62,42 @@ export const useEmailActions = ({
 
     setStatus({ actionKey: action.key, state: "sending" });
 
-    const payload = buildEmailPayload({
-      customer,
-      order,
-      frames,
-      paperweight,
-      extras,
-      totals,
-      emailContext: {
-        emailType: action.emailType,
-        eventType: action.eventType,
-        templateKey: action.templateKey,
-        eventNote,
-        orderId: order?.orderId,
-        customerId: customer?.customerId,
-        frameItemId: frames.length === 1 ? frames[0]?.frameId : undefined,
-        paperweightItemId: paperweight?.paperWeightId ?? undefined,
-      },
-    });
+    const emailContext = {
+      emailType: action.emailType,
+      eventType: action.eventType,
+      templateKey: action.templateKey,
+      eventNote,
+    };
 
     try {
       if (action.endpoint === "invoice") {
-        await postEmailInvoice(payload);
-      } else if (action.endpoint === "recommendation") {
-        await postEmailRecommendation(payload);
+        if (!order?.orderId) throw new Error("Missing order ID.");
+        await postEmailInvoice({ orderId: order.orderId, emailContext });
       } else {
-        await pb.send("/api/email/delivery-collect", {
-          method: "POST",
-          body: payload,
+        const payload = buildEmailPayload({
+          customer,
+          order,
+          frames,
+          paperweight,
+          extras,
+          totals,
+          emailContext: {
+            ...emailContext,
+            orderId: order?.orderId,
+            customerId: customer?.customerId,
+            frameItemId: frames.length === 1 ? frames[0]?.frameId : undefined,
+            paperweightItemId: paperweight?.paperWeightId ?? undefined,
+          },
         });
+
+        if (action.endpoint === "recommendation") {
+          await postEmailRecommendation(payload);
+        } else {
+          await pb.send("/api/email/delivery-collect", {
+            method: "POST",
+            body: payload,
+          });
+        }
       }
 
       if (
@@ -103,9 +111,11 @@ export const useEmailActions = ({
       }
 
       queryClient.invalidateQueries({ queryKey: ["customers"] });
+      if (action.endpoint === "delivery_collect") {
+        queryClient.invalidateQueries({ queryKey: READY_CONTACT_QUERY_KEY });
+      }
       if (order?.orderId) {
         queryClient.invalidateQueries({ queryKey: ["customer", order.orderId] });
-        queryClient.invalidateQueries({ queryKey: ["email_logs", order.orderId] });
       }
 
       setStatus({
@@ -119,6 +129,13 @@ export const useEmailActions = ({
         state: "error",
         message: getErrorMessage(err),
       });
+    } finally {
+      if (order?.orderId) {
+        void queryClient.invalidateQueries({ queryKey: ["email_logs", order.orderId] });
+        if (action.endpoint === "recommendation") {
+          void queryClient.invalidateQueries({ queryKey: ["order-status-logs", order.orderId] });
+        }
+      }
     }
   };
 

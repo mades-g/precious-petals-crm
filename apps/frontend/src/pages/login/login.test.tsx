@@ -27,37 +27,37 @@ beforeEach(() => {
   vi.mocked(login).mockResolvedValue(mockLoginResponse);
 });
 
-test("renders Sign in text", () => {
+test("renders labelled fields that support password managers", () => {
   renderLogin();
-  expect(screen.getByTestId("sign-in-card")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Email")).toHaveAttribute("autocomplete", "username");
+  expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
 });
 
 test("normalizes the email address on blur", () => {
   renderLogin();
 
-  const emailInput = screen.getByPlaceholderText(
-    "Enter your email address",
-  ) as HTMLInputElement;
+  const emailInput = screen.getByLabelText("Email");
 
   fireEvent.change(emailInput, {
     target: { value: "  Test.User@Example.COM  " },
   });
   fireEvent.blur(emailInput);
 
-  expect(emailInput.value).toBe("test.user@example.com");
+  expect(emailInput).toHaveValue("test.user@example.com");
 });
 
 test("submits the email address in lowercase", async () => {
   renderLogin();
 
   fireEvent.change(
-    screen.getByPlaceholderText("Enter your email address"),
+    screen.getByLabelText("Email"),
     { target: { value: " Test.User@Example.COM " } },
   );
-  fireEvent.change(screen.getByPlaceholderText("Enter your password"), {
+  fireEvent.change(screen.getByLabelText("Password"), {
     target: { value: "secret" },
   });
-  fireEvent.click(screen.getByTestId("sign-in-btn"));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
   await waitFor(() => {
     expect(login).toHaveBeenCalledWith("test.user@example.com", "secret");
@@ -67,18 +67,17 @@ test("submits the email address in lowercase", async () => {
 test("allows the password to be unmasked", () => {
   renderLogin();
 
-  const passwordInput = screen.getByPlaceholderText(
-    "Enter your password",
-  ) as HTMLInputElement;
-  const toggleButton = screen.getByTestId("toggle-password-visibility");
+  const passwordInput = screen.getByLabelText("Password");
+  const toggleButton = screen.getByRole("button", { name: "Show password" });
 
-  expect(passwordInput.type).toBe("password");
+  expect(passwordInput).toHaveAttribute("type", "password");
 
   fireEvent.click(toggleButton);
-  expect(passwordInput.type).toBe("text");
+  expect(passwordInput).toHaveAttribute("type", "text");
+  expect(toggleButton).toHaveAccessibleName("Hide password");
 
   fireEvent.click(toggleButton);
-  expect(passwordInput.type).toBe("password");
+  expect(passwordInput).toHaveAttribute("type", "password");
 });
 
 test("shows a loading state while the login request is pending", async () => {
@@ -94,23 +93,41 @@ test("shows a loading state while the login request is pending", async () => {
   renderLogin();
 
   fireEvent.change(
-    screen.getByPlaceholderText("Enter your email address"),
+    screen.getByLabelText("Email"),
     { target: { value: "test@example.com" } },
   );
-  fireEvent.change(screen.getByPlaceholderText("Enter your password"), {
+  fireEvent.change(screen.getByLabelText("Password"), {
     target: { value: "secret" },
   });
-  fireEvent.click(screen.getByTestId("sign-in-btn"));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
   await waitFor(() => {
     expect(screen.getByRole("button", { name: "Signing in..." })).toBeDisabled();
   });
-  expect(screen.getByPlaceholderText("Enter your email address")).toBeDisabled();
-  expect(screen.getByPlaceholderText("Enter your password")).toBeDisabled();
+  expect(screen.getByLabelText("Email")).toBeDisabled();
+  expect(screen.getByLabelText("Password")).toBeDisabled();
 
   resolveLogin();
 
   await waitFor(() => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   });
+});
+
+test("shows a generic sign-in error and allows a retry", async () => {
+  vi.mocked(login).mockRejectedValueOnce(new Error("Internal authentication details"));
+  renderLogin();
+
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "test@example.test" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Check your email and password");
+  expect(screen.queryByText("Internal authentication details")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Email")).toHaveValue("test@example.test");
+  expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(login).toHaveBeenCalledTimes(2));
 });

@@ -1,20 +1,15 @@
-import type { FC } from "react";
-import { Flex, Text } from "@radix-ui/themes";
+import type { ReactNode } from "react";
 
 type RowProps = {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 };
 
-const ReviewDataRow: FC<RowProps> = ({ label, children }) => (
-  <Flex justify="between" align="start" gap="3">
-    <Text size="1" color="gray">
-      {label}
-    </Text>
-    <Text size="2" style={{ textAlign: "right" }}>
-      {children || "—"}
-    </Text>
-  </Flex>
-);
-
-export default ReviewDataRow;
+export default function ReviewDataRow({ label, children }: RowProps) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{children == null || children === "" ? "—" : children}</dd>
+    </div>
+  );
+}

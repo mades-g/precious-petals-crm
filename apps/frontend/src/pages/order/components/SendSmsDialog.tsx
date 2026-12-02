@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState, type FC } from "react";
+import { useEffect, useMemo, useRef, useState, type FC } from "react";
 import {
   Box,
   Button,
   Dialog,
   Flex,
   Grid,
-  Heading,
   Select,
   Text,
   TextArea,
@@ -19,6 +18,8 @@ const DEFAULT_SMS_TYPE: SmsType = "chase_to_choose";
 type SendSmsDialogProps = {
   open: boolean;
   onOpenChange: (next: boolean) => void;
+  onOpenFocus?: (dialog: HTMLElement) => void;
+  onCloseFocus?: (event: Event) => void;
   order: { id: string; orderNo?: number | null };
   customer: { fullName: string; firstName?: string | null; phone: string };
   totals?: { totalBalance?: string; balanceDue?: string };
@@ -29,6 +30,7 @@ type SendSmsDialogProps = {
     sender?: string;
   }) => Promise<unknown>;
   isSending: boolean;
+  initialType?: SmsType;
 };
 
 const TEMPLATE_BY_TYPE: Record<SmsType, string> = {
@@ -55,12 +57,16 @@ const TEMPLATE_LABEL_BY_TYPE: Record<SmsType, string> = {
 const SendSmsDialog: FC<SendSmsDialogProps> = ({
   open,
   onOpenChange,
+  onOpenFocus,
+  onCloseFocus,
   order,
   customer,
   totals,
   onSend,
   isSending,
+  initialType = DEFAULT_SMS_TYPE,
 }) => {
+  const dialog = useRef<HTMLDivElement>(null);
   const [type, setType] = useState<SmsType>(DEFAULT_SMS_TYPE);
   const [message, setMessage] = useState("");
   const [sender, setSender] = useState("PrecPetals");
@@ -75,11 +81,11 @@ const SendSmsDialog: FC<SendSmsDialogProps> = ({
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setType(DEFAULT_SMS_TYPE);
-    setMessage(TEMPLATE_BY_TYPE[DEFAULT_SMS_TYPE]);
+    setType(initialType);
+    setMessage(TEMPLATE_BY_TYPE[initialType]);
     setSender("PrecPetals");
     setIsPreview(false);
-  }, [open]);
+  }, [open, initialType]);
 
   const insertToken = (token: string) => {
     setMessage((prev) => (prev ? `${prev} ${token}` : token));
@@ -132,10 +138,18 @@ const SendSmsDialog: FC<SendSmsDialogProps> = ({
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content style={{ width: 560, maxWidth: "95vw" }}>
+      <Dialog.Content
+        ref={dialog}
+        aria-describedby={undefined}
+        onOpenAutoFocus={() => {
+          if (dialog.current) onOpenFocus?.(dialog.current);
+        }}
+        onCloseAutoFocus={onCloseFocus}
+        style={{ width: 560, maxWidth: "95vw" }}
+      >
         <Flex direction="column" gap="4">
           <Flex align="center" justify="between">
-            <Heading size="4">Send SMS</Heading>
+            <Dialog.Title size="4" mb="0">Send SMS</Dialog.Title>
             <Dialog.Close>
               <Button variant="soft">Close</Button>
             </Dialog.Close>

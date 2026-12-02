@@ -1,4 +1,3 @@
-import { formatSnakeCase } from "@/utils";
 import {
   DEFAULT_FRAME_GLASS_TYPE,
   FRAME_TYPE_OPTIONS,
@@ -9,39 +8,10 @@ import type { NormalisedCustomer } from "@/api/get-customers";
 
 import type { CreateOrderFormValues } from "../create-new-customer-form/create-new-customer-form";
 
-import type { ModalMode } from "../../home";
-
-import type { FormStage } from "./create-new-order-modal";
-
 const isCurrentFrameType = (
   value: string | null | undefined,
 ): value is OrderFrameItemsFrameTypeOptions =>
   FRAME_TYPE_OPTIONS.includes(value as OrderFrameItemsFrameTypeOptions);
-
-export const getModalTitle = (
-  mode: ModalMode,
-  formStage: FormStage,
-  currentCustomerForm: Partial<CreateOrderFormValues> | null,
-) => {
-  let titlePart = "Create new";
-
-  if (mode === "edit" && currentCustomerForm) {
-    if (formStage === "customer_data") {
-      titlePart = "Edit existing";
-    }
-    if (
-      formStage === "paperweight_data" &&
-      currentCustomerForm.hasPaperweight
-    ) {
-      titlePart = "Edit existing";
-    }
-    if (formStage === "bouquet_data" && currentCustomerForm.bouquets?.length) {
-      titlePart = "Edit existing";
-    }
-  }
-
-  return `${titlePart} ${formatSnakeCase(formStage).toLowerCase()}`;
-};
 
 export const buildCustomerFormDefaults = (
   customer: NormalisedCustomer,

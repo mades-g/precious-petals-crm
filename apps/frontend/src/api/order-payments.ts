@@ -1,57 +1,41 @@
 import { pb } from "@/services/pb/client";
-import { COLLECTIONS } from "@/services/pb/constants";
 import type {
-  Create,
   OrderPaymentsPaymentTypeOptions,
   OrderPaymentsResponse,
+  OrdersPaymentStatusOptions,
 } from "@/services/pb/types";
 
-export type CreateOrderPaymentInput = {
-  orderId: string;
+export type CreateOrderPaymentDraft = {
   amount: number;
   paymentType: OrderPaymentsPaymentTypeOptions;
   paidAt?: string;
   notes?: string;
+  requiredBy?: string;
+  artistHours?: number;
 };
 
-export type CreateOrderPaymentDraft = Omit<CreateOrderPaymentInput, "orderId">;
-
-export const getOrderPayments = async (orderId: string) => {
-  if (!orderId) return [];
-
-  return pb
-    .collection(COLLECTIONS.ORDER_PAYMENTS)
-    .getFullList<OrderPaymentsResponse>({
-      filter: `orderId = "${orderId}"`,
-      sort: "-paidAt",
-    });
+type OrderPaymentSnapshot = {
+  payments: OrderPaymentsResponse[];
+  paymentStatus: OrdersPaymentStatusOptions;
+  paidPence: number;
+  totalPence: number;
+  outstandingPence: number;
 };
 
-export const createOrderPayment = async ({
-  orderId,
-  amount,
-  paymentType,
-  paidAt,
-  notes,
-}: CreateOrderPaymentInput) => {
-  const payload: Create<"order_payments"> = {
-    orderId,
-    amount,
-    paymentType,
-    ...(paidAt ? { paidAt } : {}),
-    ...(notes ? { notes } : {}),
-  };
+const paymentPath = (orderId: string) =>
+  `/api/orders/${encodeURIComponent(orderId)}/payments`;
 
-  return pb
-    .collection(COLLECTIONS.ORDER_PAYMENTS)
-    .create<OrderPaymentsResponse>(payload);
-};
+export const getOrderPayments = (orderId: string) =>
+  pb.send<OrderPaymentSnapshot>(paymentPath(orderId), { method: "GET" });
 
-export const updateOrderPayment = async (
-  id: string,
-  payload: Partial<CreateOrderPaymentDraft>,
-) => {
-  return pb
-    .collection(COLLECTIONS.ORDER_PAYMENTS)
-    .update<OrderPaymentsResponse>(id, payload);
-};
+export const getReadyPaymentBalances = () =>
+  pb.send<Record<string, number>>("/api/orders/ready-payment-balances", { method: "GET" });
+
+export const createOrderPayment = (orderId: string, body: CreateOrderPaymentDraft) =>
+  pb.send<OrderPaymentsResponse>(paymentPath(orderId), { method: "POST", body });
+
+export const updateOrderPayment = (orderId: string, id: string, body: CreateOrderPaymentDraft) =>
+  pb.send<OrderPaymentsResponse>(`${paymentPath(orderId)}/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+  });

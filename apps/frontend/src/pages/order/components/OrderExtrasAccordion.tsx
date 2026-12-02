@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import { useId, type FC } from "react";
 import {
   Badge,
   Box,
@@ -7,13 +7,13 @@ import {
   Checkbox,
   Flex,
   Heading,
-  Table,
   Text,
   TextArea,
   TextField,
 } from "@radix-ui/themes";
 
 import type { FrameGlassDraft, OrderExtrasDraft } from "../types";
+import styles from "./order-extras.module.css";
 
 export type OrderExtrasAccordionProps = {
   orderExtras: OrderExtrasDraft;
@@ -50,7 +50,12 @@ const orderExtrasRows: Array<{
     | "delivery"
     | "recreateButtonhole"
     | "returnUnusedFlowers";
-  priceKey: keyof OrderExtrasDraft;
+  priceKey:
+    | "replacementFlowersPrice"
+    | "collectionPrice"
+    | "deliveryPrice"
+    | "recreateButtonholePrice"
+    | "returnUnusedFlowersPrice";
 }> = [
   {
     id: "replacement-flowers",
@@ -84,6 +89,42 @@ const orderExtrasRows: Array<{
   },
 ];
 
+type ExtraFieldProps = {
+  label: string;
+  enabled: boolean;
+  price: number | null | undefined;
+  onToggle: (enabled: boolean) => void;
+  onPriceChange: (price: number | null) => void;
+  isSaving: boolean;
+};
+
+const ExtraField = ({ label, enabled, price, onToggle, onPriceChange, isSaving }: ExtraFieldProps) => {
+  const id = useId();
+
+  return (
+    <li className={styles.row}>
+      <div className={styles.option}>
+        <Checkbox id={id} checked={enabled} onCheckedChange={(checked) => onToggle(Boolean(checked))} disabled={isSaving} />
+        <label htmlFor={id}>{label}</label>
+      </div>
+      <div className={styles.price}>
+        <label htmlFor={`${id}-price`}>Price (£)</label>
+        <TextField.Root
+          id={`${id}-price`}
+          aria-label={`${label} price (£)`}
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="0.01"
+          value={price == null ? "" : String(price)}
+          onChange={(event) => onPriceChange(parseNumberInput(event.target.value))}
+          disabled={!enabled || isSaving}
+        />
+      </div>
+    </li>
+  );
+};
+
 const OrderExtrasAccordion: FC<OrderExtrasAccordionProps> = ({
   orderExtras,
   frameGlassDrafts,
@@ -95,168 +136,120 @@ const OrderExtrasAccordion: FC<OrderExtrasAccordionProps> = ({
   isSaveDisabled,
   error,
 }) => {
+  const notesId = useId();
+
   return (
     <Card>
-      <Flex direction="column" gap="4">
-        <Flex justify="between" align="start" wrap="wrap" gap="3">
-          <Flex direction="column" gap="1">
-            <Heading size="3">Order extras</Heading>
-            <Text size="1" color="gray">
-              Update extras, glass upgrades, and order notes.
-            </Text>
-          </Flex>
-          <Flex gap="2" wrap="wrap" justify="end">
-            {summary.length > 0 ? (
-              summary.map((item) => (
-                <Badge key={item} variant="soft" color="gray">
-                  {item}
-                </Badge>
-              ))
-            ) : (
+      <form
+        aria-label="Order extras and notes"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!isSaving && !isSaveDisabled) onSave();
+        }}
+      >
+        <Flex direction="column" gap="4">
+          <Flex justify="between" align="start" wrap="wrap" gap="3">
+            <Flex direction="column" gap="1">
+              <Heading as="h2" size="3">Order extras</Heading>
               <Text size="1" color="gray">
-                No extras added yet
-              </Text>
-            )}
-          </Flex>
-        </Flex>
-
-        <Box>
-          <Flex direction="column" gap="1" mb="2">
-            <Text size="1" color="gray">
-              Toggle each extra on only when needed, then set its price.
-            </Text>
-          </Flex>
-          <Table.Root variant="surface">
-            <Table.Header>
-              <Table.Row>
-                <Table.ColumnHeaderCell>Description</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Y / N</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Price</Table.ColumnHeaderCell>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {orderExtrasRows.map((row) => {
-                const isEnabled = Boolean(orderExtras[row.toggleKey]);
-
-                return (
-                  <Table.Row key={row.id}>
-                    <Table.Cell>{row.label}</Table.Cell>
-                    <Table.Cell>
-                      <Checkbox
-                        checked={isEnabled}
-                        onCheckedChange={(checked) => {
-                          const enabled = Boolean(checked);
-                          onUpdateField(row.toggleKey, enabled);
-
-                          if (!enabled) {
-                            onUpdateField(row.priceKey, null);
-                          }
-                        }}
-                      />
-                    </Table.Cell>
-                    <Table.Cell>
-                      <TextField.Root
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={
-                          orderExtras[row.priceKey] == null
-                            ? ""
-                            : String(orderExtras[row.priceKey])
-                        }
-                        onChange={(event) =>
-                          onUpdateField(
-                            row.priceKey,
-                            parseNumberInput(event.target.value),
-                          )
-                        }
-                        disabled={!isEnabled}
-                      />
-                    </Table.Cell>
-                  </Table.Row>
-                );
-              })}
-            </Table.Body>
-          </Table.Root>
-        </Box>
-
-        {frameGlassDrafts.length > 0 ? (
-          <Box>
-            <Flex direction="column" gap="1" mb="2">
-              <Heading size="3">Glass upgrades</Heading>
-              <Text size="1" color="gray">
-                Conservation glass is the default. Enable Clearview UV glass
-                only where needed.
+                Update extras, glass upgrades, and order notes.
               </Text>
             </Flex>
-            <Table.Root variant="surface">
-              <Table.Header>
-                <Table.Row>
-                  <Table.ColumnHeaderCell>Bouquet</Table.ColumnHeaderCell>
-                  <Table.ColumnHeaderCell>Clearview UV glass</Table.ColumnHeaderCell>
-                  <Table.ColumnHeaderCell>Price</Table.ColumnHeaderCell>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {frameGlassDrafts.map((draft) => (
-                  <Table.Row key={draft.frameId}>
-                    <Table.Cell>{draft.label}</Table.Cell>
-                    <Table.Cell>
-                      <Checkbox
-                        checked={draft.clearviewEnabled}
-                        onCheckedChange={(checked) =>
-                          onUpdateFrameGlass(draft.frameId, {
-                            clearviewEnabled: Boolean(checked),
-                            ...(checked ? {} : { price: null }),
-                          })
-                        }
-                      />
-                    </Table.Cell>
-                    <Table.Cell>
-                      <TextField.Root
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={draft.price == null ? "" : String(draft.price)}
-                        onChange={(event) =>
-                          onUpdateFrameGlass(draft.frameId, {
-                            price: parseNumberInput(event.target.value),
-                          })
-                        }
-                        disabled={!draft.clearviewEnabled}
-                      />
-                    </Table.Cell>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table.Root>
+            <Flex gap="2" wrap="wrap" justify="end">
+              {summary.length > 0 ? (
+                summary.map((item) => (
+                  <Badge key={item} variant="soft" color="gray">
+                    {item}
+                  </Badge>
+                ))
+              ) : (
+                <Text size="1" color="gray">
+                  No extras added yet
+                </Text>
+              )}
+            </Flex>
+          </Flex>
+
+          <Box>
+            <Flex direction="column" gap="1" mb="2">
+              <Text size="1" color="gray">
+                Toggle each extra on only when needed, then set its price.
+              </Text>
+            </Flex>
+            <ul className={styles.options} role="list">
+              {orderExtrasRows.map((row) => (
+                <ExtraField
+                  key={row.id}
+                  label={row.label}
+                  enabled={Boolean(orderExtras[row.toggleKey])}
+                  price={orderExtras[row.priceKey]}
+                  isSaving={isSaving}
+                  onToggle={(enabled) => {
+                    onUpdateField(row.toggleKey, enabled);
+                    if (!enabled) onUpdateField(row.priceKey, null);
+                  }}
+                  onPriceChange={(price) => onUpdateField(row.priceKey, price)}
+                />
+              ))}
+            </ul>
           </Box>
-        ) : null}
 
-        {error ? (
-          <Text size="2" color="red">
-            {error}
-          </Text>
-        ) : null}
+          {frameGlassDrafts.length > 0 ? (
+            <Box>
+              <Flex direction="column" gap="1" mb="2">
+                <Heading as="h3" size="3">Glass upgrades</Heading>
+                <Text size="1" color="gray">
+                  Conservation glass is the default. Enable Clearview UV glass
+                  only where needed.
+                </Text>
+              </Flex>
+              <ul className={styles.options} role="list">
+                {frameGlassDrafts.map((draft) => (
+                  <ExtraField
+                    key={draft.frameId}
+                    label={`Clearview UV glass for ${draft.label}`}
+                    enabled={draft.clearviewEnabled}
+                    price={draft.price}
+                    isSaving={isSaving}
+                    onToggle={(enabled) => onUpdateFrameGlass(draft.frameId, {
+                      clearviewEnabled: enabled,
+                      ...(enabled ? {} : { price: null }),
+                    })}
+                    onPriceChange={(price) => onUpdateFrameGlass(draft.frameId, { price })}
+                  />
+                ))}
+              </ul>
+            </Box>
+          ) : null}
 
-        <Box>
-          <Text size="2" weight="medium" mb="1">
-            Notes
-          </Text>
-          <TextArea
-            value={orderExtras.notes}
-            onChange={(event) => onUpdateField("notes", event.target.value)}
-            placeholder="Add notes for this order..."
-            resize="vertical"
-          />
-        </Box>
+          {error ? (
+            <Text as="p" role="alert" size="2" color="red">
+              {error}
+            </Text>
+          ) : null}
 
-        <Flex justify="end">
-          <Button size="2" onClick={onSave} disabled={isSaving || isSaveDisabled}>
-            {isSaving ? "Saving..." : "Save details"}
-          </Button>
+          <Box>
+            <Text as="label" htmlFor={notesId} size="2" weight="medium" mb="1">
+              Notes
+            </Text>
+            <TextArea
+              id={notesId}
+              value={orderExtras.notes}
+              onChange={(event) => onUpdateField("notes", event.target.value)}
+              placeholder="Add notes for this order..."
+              resize="vertical"
+              disabled={isSaving}
+            />
+          </Box>
+
+          <Flex justify="end">
+            <Button size="2" type="submit" disabled={isSaving || isSaveDisabled}>
+              {isSaving ? "Saving..." : "Save details"}
+            </Button>
+          </Flex>
         </Flex>
-      </Flex>
+      </form>
     </Card>
   );
 };

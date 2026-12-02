@@ -1,111 +1,126 @@
-import { type FC, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Badge,
-  Box,
-  Button,
-  Card,
-  Flex,
-  Heading,
-  Text,
-} from "@radix-ui/themes";
-import { useLocation, useNavigate } from "react-router";
+import { ArrowDownIcon, ArrowLeftIcon } from "@radix-ui/react-icons";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { pb } from "@/services/pb/client";
 
-type LocationState = {
-  payload?: unknown;
-};
+import styles from "./invoice-preview.module.css";
 
-type ApiErrorPayload = {
-  details?: unknown;
-  error?: unknown;
-  message?: unknown;
-};
+const A4_WIDTH_PX = 794;
+const A4_HEIGHT_PX = 1123;
 
-const A4_WIDTH_PX = 794; // ~ 210mm at 96dpi
-const A4_HEIGHT_PX = 1123; // ~ 297mm at 96dpi
+type Preview =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; html: string };
 
-const getApiErrorMessage = (text: string, fallback: string) => {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (parsed && typeof parsed === "object") {
-      const { details, error, message } = parsed as ApiErrorPayload;
-      if (typeof details === "string") return details;
-      if (typeof error === "string") return error;
-      if (typeof message === "string") return message;
-    }
-  } catch {
-    // Fall through to the raw response text.
-  }
+function requestInvoice(
+  format: "preview" | "pdf",
+  orderId: string,
+  token: string,
+  signal: AbortSignal,
+) {
+  return fetch(`${pb.baseUrl}/api/invoice/${format}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: token,
+    },
+    body: JSON.stringify({ orderId }),
+    signal,
+  });
+}
 
-  return text || fallback;
-};
-
-const InvoicePreview: FC = () => {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const state = (location.state as LocationState | null) ?? null;
-  const previewKey = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    return params.get("previewKey");
-  }, [location.search]);
-
-  const [payload, setPayload] = useState<unknown>(state?.payload);
-  const [isDownloading, setIsDownloading] = useState(false);
-
-  const [html, setHtml] = useState<string>("");
-  const [error, setError] = useState<string>("");
-
-  // container used to compute scaling
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+function InvoiceDocument({ html }: { html: string }) {
+  const paperArea = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
 
+  useLayoutEffect(() => {
+    const area = paperArea.current;
+    if (!area) return;
+
+    const measure = () => {
+      if (area.clientWidth > 0) {
+        setScale(Math.min(1, area.clientWidth / A4_WIDTH_PX));
+      }
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <section className={styles.viewer} aria-label="Invoice document">
+      <div ref={paperArea}>
+        <div
+          className={styles.sheet}
+          style={{ width: A4_WIDTH_PX * scale, height: A4_HEIGHT_PX * scale }}
+        >
+          <iframe
+            className={styles.frame}
+            title="Invoice preview"
+            width={A4_WIDTH_PX}
+            height={A4_HEIGHT_PX}
+            style={{ transform: `scale(${scale})` }}
+            srcDoc={html}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function InvoicePreviewPage({
+  orderId,
+  token,
+}: {
+  orderId: string | null;
+  token: string;
+}) {
+  const { state } = useLocation();
+  const [preview, setPreview] = useState<Preview>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [downloadError, setDownloadError] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const download = useRef<AbortController | null>(null);
+
   useEffect(() => {
-    if (!previewKey) return;
-    try {
-      const stored = sessionStorage.getItem(previewKey);
-      if (stored) setPayload(JSON.parse(stored));
-    } catch {
-      setPayload(undefined);
-    } finally {
+    if (!orderId || !token) return;
+    const request = new AbortController();
+
+    void (async () => {
       try {
-        sessionStorage.removeItem(previewKey);
+        const response = await requestInvoice("preview", orderId, token, request.signal);
+        if (!response.ok) throw new Error("Invoice preview request failed");
+        const html = await response.text();
+        if (!html.trim()) throw new Error("Invoice preview was empty");
+        if (!request.signal.aborted) setPreview({ status: "ready", html });
       } catch {
-        // ignore
+        if (!request.signal.aborted) setPreview({ status: "error" });
       }
-    }
-  }, [previewKey]);
+    })();
 
-  const canPreview = useMemo(() => {
-    return !!payload && !!pb.authStore.token && typeof pb.baseUrl === "string";
-  }, [payload]);
+    return () => request.abort();
+  }, [orderId, token, attempt]);
 
-  const handleDownload = async () => {
-    if (!payload || !pb.authStore.token || typeof pb.baseUrl !== "string") {
-      setError("Missing payload or auth token.");
-      return;
-    }
+  useEffect(() => () => download.current?.abort(), []);
 
+  async function handleDownload() {
+    if (!orderId || !token || download.current) return;
+
+    const request = new AbortController();
+    download.current = request;
+    setDownloadError(false);
     setIsDownloading(true);
-    setError("");
 
     try {
-      const res = await fetch(`${pb.baseUrl}/api/invoice/pdf`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: pb.authStore.token,
-        },
-        body: JSON.stringify(payload),
-      });
+      const response = await requestInvoice("pdf", orderId, token, request.signal);
+      if (!response.ok) throw new Error("Invoice download request failed");
+      const blob = await response.blob();
+      if (request.signal.aborted) return;
 
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(
-          getApiErrorMessage(text, `Download failed (${res.status})`),
-        );
-      }
-
-      const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -114,178 +129,80 @@ const InvoicePreview: FC = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to download invoice");
+    } catch {
+      if (!request.signal.aborted) setDownloadError(true);
     } finally {
-      setIsDownloading(false);
+      download.current = null;
+      if (!request.signal.aborted) setIsDownloading(false);
     }
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const run = async () => {
-      if (!canPreview) return;
-
-      setError("");
-      setHtml("");
-
-      try {
-        const res = await fetch(`${pb.baseUrl}/api/invoice/preview`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: pb.authStore.token,
-          },
-          body: JSON.stringify(payload),
-        });
-
-        const text = await res.text();
-
-        if (!res.ok) {
-          throw new Error(
-            getApiErrorMessage(text, `Preview failed (${res.status})`),
-          );
-        }
-
-        if (!cancelled) setHtml(text);
-      } catch (e) {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : "Failed to load preview");
-        }
-      }
-    };
-
-    run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [canPreview, payload]);
-
-  // Compute scale so A4 fits inside the available viewport width (with padding)
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-
-    const compute = () => {
-      const rect = el.getBoundingClientRect();
-      // allow some padding inside viewport
-      const availableWidth = Math.max(0, rect.width - 32);
-      const next =
-        availableWidth > 0 ? Math.min(1, availableWidth / A4_WIDTH_PX) : 1;
-      setScale(next);
-    };
-
-    compute();
-    const ro = new ResizeObserver(compute);
-    ro.observe(el);
-
-    window.addEventListener("resize", compute);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", compute);
-    };
-  }, []);
-
-  if (!payload) {
-    return (
-      <Box p="4" style={{ maxWidth: 1100, margin: "0 auto" }}>
-        <Card>
-          <Heading size="4" mb="2">
-            Invoice preview
-          </Heading>
-          <Text color="gray" size="2">
-            Missing payload. Go back and click “Preview invoice” again.
-          </Text>
-          <Flex mt="3">
-            <Button variant="soft" onClick={() => navigate(-1)}>
-              ← Back
-            </Button>
-          </Flex>
-        </Card>
-      </Box>
-    );
   }
 
+  const canPreview = Boolean(orderId && token);
+
   return (
-    <Box p="4" style={{ maxWidth: 1100, margin: "0 auto" }}>
-      <Flex justify="between" mb="3" direction="column">
-        <Flex gap="2" justify="between">
-          <Button variant="soft" onClick={() => navigate(-1)}>
-            ← Back
-          </Button>
-          <Button
-            variant="soft"
+    <main className={styles.page} aria-labelledby="invoice-preview-heading" tabIndex={-1}>
+      <Link
+        className={styles.back}
+        to={orderId ? `/order/${encodeURIComponent(orderId)}` : "/"}
+        state={state}
+      >
+        <ArrowLeftIcon aria-hidden="true" />
+        {orderId ? "Back to order" : "Back to orders"}
+      </Link>
+      <div className={styles.heading}>
+        <h1 id="invoice-preview-heading">Invoice preview</h1>
+        {canPreview && (
+          <button
+            type="button"
+            className={styles.download}
+            aria-disabled={isDownloading}
             onClick={handleDownload}
-            disabled={!canPreview}
           >
-            {isDownloading ? "Downloading..." : "Download PDF"}
-          </Button>
-        </Flex>
-        <Heading size="4" align="center">
-          Invoice preview
-        </Heading>
-        <Flex justify="center" mt="2">
-          <Badge variant="soft" color="orange">
-            This preview matches the fully rendered PDF invoice. Click Download
-            to view or save the final PDF.
-          </Badge>
-        </Flex>
-      </Flex>
+            <ArrowDownIcon aria-hidden="true" />
+            {isDownloading ? "Downloading PDF…" : "Download PDF"}
+          </button>
+        )}
+      </div>
 
-      {error ? (
-        <Card>
-          <Text color="red" size="2">
-            {error}
-          </Text>
-        </Card>
-      ) : html ? (
-        <Card
-          ref={viewportRef}
-          style={{
-            padding: 16,
-            overflow: "auto",
-            background: "var(--gray-a2)",
-          }}
-        >
-          <Box
-            style={{
-              width: A4_WIDTH_PX,
-              height: A4_HEIGHT_PX,
-              margin: "0 auto",
-              background: "#fff",
-              borderRadius: 8,
-              boxShadow:
-                "0 6px 22px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08)",
-              transform: `scale(${scale})`,
-              transformOrigin: "top center",
-            }}
-          >
-            <iframe
-              title="Invoice preview"
-              style={{
-                width: "100%",
-                height: "100%",
-                border: 0,
-                display: "block",
-                background: "#fff",
-              }}
-              srcDoc={html}
-            />
-          </Box>
-
-          <Box style={{ height: Math.max(0, (1 - scale) * A4_HEIGHT_PX) }} />
-        </Card>
-      ) : (
-        <Card>
-          <Text color="gray" size="2">
-            Loading preview...
-          </Text>
-        </Card>
+      {downloadError && (
+        <p className={styles.downloadError} role="alert">
+          Couldn’t download the PDF. Try downloading again.
+        </p>
       )}
-    </Box>
-  );
-};
 
-export default InvoicePreview;
+      <div>
+        {!canPreview ? (
+          <div className={styles.state}>
+            {orderId ? "Sign in to view this invoice." : "Open an order to preview its invoice."}
+          </div>
+        ) : preview.status === "ready" ? (
+          <InvoiceDocument html={preview.html} />
+        ) : preview.status === "error" ? (
+          <div className={styles.state}>
+            <p role="alert">Couldn’t load the invoice preview.</p>
+            <button
+              type="button"
+              className={styles.retry}
+              onClick={() => {
+                setPreview({ status: "loading" });
+                setAttempt(attempt + 1);
+              }}
+            >
+              Retry preview
+            </button>
+          </div>
+        ) : (
+          <p className={styles.state} role="status">Loading invoice preview…</p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+export default function InvoicePreview() {
+  const [searchParams] = useSearchParams();
+  const orderId = searchParams.get("orderId");
+  const token = pb.authStore.token;
+
+  return <InvoicePreviewPage key={orderId} orderId={orderId} token={token} />;
+}

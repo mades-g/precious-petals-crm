@@ -1,331 +1,433 @@
-import { useEffect, useState } from "react";
-import { Cross2Icon, MagnifyingGlassIcon } from "@radix-ui/react-icons";
+import { useMemo, useRef, useState } from "react";
 import {
-  Box,
-  Button,
-  Card,
-  Flex,
-  Heading,
-  TextField,
-  Text,
-  IconButton,
-  Popover,
-} from "@radix-ui/themes";
+  ArrowDownIcon,
+  ArrowTopRightIcon,
+  CalendarIcon,
+  Cross2Icon,
+  DotsHorizontalIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+} from "@radix-ui/react-icons";
+import { DropdownMenu } from "@radix-ui/themes";
 import { useQuery } from "@tanstack/react-query";
-import { DayPicker } from "react-day-picker";
-import { enGB } from "react-day-picker/locale";
+import { Link, useLocation, useSearchParams } from "react-router";
 
-import { getCustomers, type GetCustomersParams } from "@/api/get-customers";
+import {
+  getReadyContactedOrderIds,
+  READY_CONTACT_QUERY_KEY,
+} from "@/api/get-ready-contacted-orders";
+import { getCustomers, type NormalisedCustomer } from "@/api/get-customers";
+import { getReadyPaymentBalances } from "@/api/order-payments";
 import { useAuth } from "@/auth/hooks/use-auth";
-import { formatDate, parseDateOnly, toDateOnlyValue } from "@/utils";
+import HeightTransition from "@/components/height-transition/height-transition";
+import { OrderStageBadge, PaymentStatusBadge } from "@/pages/order/components/OrderStatusBadges";
 
-import CustomerTable from "./components/customer-table/customer-table";
+import CreateNewOrderModal, {
+  type FormStage,
+} from "./components/create-new-order-modal/create-new-order-modal";
+import { buildCustomerFormDefaults } from "./components/create-new-order-modal/create-new-order-modal.utils";
 import ExportOrdersModal from "./components/export-orders-modal/export-orders-modal";
+import OrderItemSummary from "./components/order-item-summary/order-item-summary";
+import {
+  WORKLIST_VIEWS,
+  buildOrderWorklist,
+  filterOrderWorklist,
+  getOrderWorklistCounts,
+  readWorklistView,
+  type WorklistRow,
+  type WorklistView,
+} from "./order-worklist";
 
-import "react-day-picker/dist/style.css";
-
-const DEBOUNCE_MS = 500;
+import styles from "./order-worklist.module.css";
 
 export type ModalMode = "create" | "edit";
 
-const Home = () => {
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState<ModalMode>("create");
-  const [isExportOpen, setIsExportOpen] = useState(false);
+const studioDateLabel = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+const dueDateLabel = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
-  const { isAuthed, loading: isAuthLoading, isAdmin } = useAuth();
+const emptyViewMessage: Record<WorklistView, string> = {
+  all: "New orders will appear here.",
+  overdue: "No active orders are past their deadline.",
+  "due-soon": "No active orders are due in the next seven days.",
+  awaiting: "No active orders are waiting for a choice or deposit.",
+  "ready-to-contact": "All ready orders have a recorded customer contact.",
+};
 
-  const [filters, setFilters] = useState({
-    email: "",
-    surname: "",
-    telephone: "",
-    occasionDate: "",
-    orderNo: "",
-  });
+const editOptions: { stage: FormStage; label: string }[] = [
+  { stage: "customer_data", label: "Edit customer details" },
+  { stage: "bouquet_data", label: "Edit bouquet details" },
+  { stage: "paperweight_data", label: "Edit paperweight details" },
+];
 
-  const { email, surname, telephone, occasionDate, orderNo } = filters;
+const searchForView = (view: WorklistView) => view === "all" ? "" : `view=${view}`;
 
-  const [debouncedTextFilters, setDebouncedTextFilters] = useState({
-    email: "",
-    surname: "",
-    telephone: "",
-    orderNo: "",
-  });
+const labelForDeadline = (row: WorklistRow) => {
+  if (row.views.includes("overdue") && row.daysUntilDue != null) {
+    const days = -row.daysUntilDue;
+    return days === 1 ? "1 day overdue" : `${days} days overdue`;
+  }
+  if (!row.views.includes("due-soon")) return null;
+  if (row.daysUntilDue === 0) return "Due today";
+  if (row.daysUntilDue === 1) return "Due tomorrow";
+  return `In ${row.daysUntilDue} days`;
+};
 
-  const [appliedOccasionDate, setAppliedOccasionDate] = useState("");
-  const [sort, setSort] = useState("-orderId.orderNo");
+const OrderRow = ({
+  row,
+  worklistSearch,
+  worklistQuery,
+  onEdit,
+}: {
+  row: WorklistRow;
+  worklistSearch: string;
+  worklistQuery: string;
+  onEdit: (customer: NormalisedCustomer, stage: FormStage, opener: HTMLElement | null) => void;
+}) => {
+  const { customer, order, dueDate, nextAction } = row;
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  const editFormOpening = useRef(false);
+  const deadlineLabel = labelForDeadline(row);
+  const orderPath = `/order/${order.orderId}`;
+  const worklistState = { worklistSearch, worklistQuery };
+  const canEdit =
+    order.orderStatus !== "left_the_studio" ||
+    order.paymentStatus !== "final_balance_paid";
 
-  const searchParams: GetCustomersParams = {
-    email: debouncedTextFilters.email,
-    surname: debouncedTextFilters.surname,
-    telephone: debouncedTextFilters.telephone,
-    orderNo: debouncedTextFilters.orderNo,
-    occasionDate: appliedOccasionDate,
-    sort,
-  };
-
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setDebouncedTextFilters({ email, surname, telephone, orderNo });
-    }, DEBOUNCE_MS);
-
-    return () => window.clearTimeout(id);
-  }, [email, surname, telephone, orderNo]);
-
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["customers", searchParams],
-    queryFn: ({ queryKey }) => {
-      const [, params] = queryKey as [string, GetCustomersParams];
-      return getCustomers(params);
-    },
-  });
-
-  const customers = data ?? [];
-  const hasData = customers.length > 0;
-
-  const nextOrderNo =
-    hasData && customers[0].orderDetails
-      ? customers[0].orderDetails.orderNo
-      : undefined;
-
-  const handleChange =
-    (field: keyof typeof filters) =>
-      (event: React.ChangeEvent<HTMLInputElement>) => {
-        const value = event.target.value;
-        setFilters((prev) => ({
-          ...prev,
-          [field]: value,
-        }));
-      };
-
-  const handleClear = (field: keyof typeof filters) => {
-    setFilters((prev) => ({
-      ...prev,
-      [field]: "",
-    }));
-
-    if (field === "occasionDate") {
-      // also clear the applied filter so query updates once
-      setAppliedOccasionDate("");
-    }
-  };
-
-  /**
-   * TODO:
-   *  - Create wrapper component for each search type
-   */
   return (
-    <Box width="100%">
-        <Card>
-          <Flex gap="2" direction="column">
-            <Flex gap="9">
-              <Heading>Customers</Heading>
-              <Flex
-                width="100%"
-                justify="between"
-                align="end"
-                gap="4"
-                wrap="wrap"
-              >
-                <Box>
-                  <Text weight="medium">Search by order #</Text>
-                  <TextField.Root
-                    type="search"
-                    name="search-order"
-                    pattern="[0-9]*"
-                    inputMode="numeric"
-                    value={filters.orderNo}
-                    onChange={handleChange("orderNo")}
-                  >
-                    <TextField.Slot>
-                      <MagnifyingGlassIcon height="16" width="16" />
-                    </TextField.Slot>
-                    {filters.orderNo && (
-                      <TextField.Slot pr="3">
-                        <IconButton
-                          size="2"
-                          variant="ghost"
-                          type="button"
-                          onClick={() => handleClear("orderNo")}
-                        >
-                          <Cross2Icon height="16" width="16" />
-                        </IconButton>
-                      </TextField.Slot>
-                    )}
-                  </TextField.Root>
-                </Box>
-                <Box>
-                  <Text weight="medium">Search by email</Text>
-                  <TextField.Root
-                    type="search"
-                    name="search-email"
-                    value={filters.email}
-                    onChange={handleChange("email")}
-                  >
-                    <TextField.Slot>
-                      <MagnifyingGlassIcon height="16" width="16" />
-                    </TextField.Slot>
-                    {filters.email && (
-                      <TextField.Slot pr="3">
-                        <IconButton
-                          size="2"
-                          variant="ghost"
-                          type="button"
-                          onClick={() => handleClear("email")}
-                        >
-                          <Cross2Icon height="16" width="16" />
-                        </IconButton>
-                      </TextField.Slot>
-                    )}
-                  </TextField.Root>
-                </Box>
-                <Box>
-                  <Text weight="medium">Search by surname</Text>
-                  <TextField.Root
-                    type="search"
-                    name="search-surname"
-                    value={filters.surname}
-                    onChange={handleChange("surname")}
-                  >
-                    <TextField.Slot>
-                      <MagnifyingGlassIcon height="16" width="16" />
-                    </TextField.Slot>
-                    {filters.surname && (
-                      <TextField.Slot pr="3">
-                        <IconButton
-                          size="2"
-                          variant="ghost"
-                          type="button"
-                          onClick={() => handleClear("surname")}
-                        >
-                          <Cross2Icon height="16" width="16" />
-                        </IconButton>
-                      </TextField.Slot>
-                    )}
-                  </TextField.Root>
-                </Box>
-                <Box>
-                  <Text weight="medium">Search by telephone</Text>
-                  <TextField.Root
-                    name="search-telephone"
-                    type="number"
-                    value={filters.telephone}
-                    onChange={handleChange("telephone")}
-                  >
-                    <TextField.Slot>
-                      <MagnifyingGlassIcon height="16" width="16" />
-                    </TextField.Slot>
-                    {filters.telephone && (
-                      <TextField.Slot pr="3">
-                        <IconButton
-                          size="2"
-                          variant="ghost"
-                          type="button"
-                          onClick={() => handleClear("telephone")}
-                        >
-                          <Cross2Icon height="16" width="16" />
-                        </IconButton>
-                      </TextField.Slot>
-                    )}
-                  </TextField.Root>
-                </Box>
-                <Box>
-                  <Text weight="medium">Search by occasion date</Text>
-                  <Flex gap="2" align="center">
-                    <Flex direction="column">
-                      <Popover.Root>
-                        <Popover.Trigger>
-                          <Button variant="outline" type="button" size="2">
-                            {occasionDate
-                              ? formatDate(occasionDate)
-                              : "Pick a date"}
-                          </Button>
-                        </Popover.Trigger>
-
-                        <Popover.Content>
-                          <DayPicker
-                            locale={enGB}
-                            mode="single"
-                            selected={
-                              occasionDate
-                                ? parseDateOnly(occasionDate)
-                                : undefined
-                            }
-                            onSelect={(date) => {
-                              const iso = date ? toDateOnlyValue(date) : "";
-                              setFilters((prev) => ({
-                                ...prev,
-                                occasionDate: iso,
-                              }));
-                              setAppliedOccasionDate(iso);
-                            }}
-                          />
-                        </Popover.Content>
-                      </Popover.Root>
-                    </Flex>
-                    {occasionDate && (
-                      <IconButton
-                        size="2"
-                        variant="ghost"
-                        type="button"
-                        onClick={() => {
-                          setFilters((prev) => ({ ...prev, occasionDate: "" }));
-                          setAppliedOccasionDate("");
-                        }}
-                      >
-                        <Cross2Icon height="16" width="16" />
-                      </IconButton>
-                    )}
-                  </Flex>
-                </Box>
-                <Button
-                  onClick={() => {
-                    setIsModalOpen(true);
-                    setModalMode("create");
+    <tr role="row">
+      <th role="rowheader" scope="row" className={styles.orderCell}>
+        <Link
+          className={styles.orderLink}
+          to={orderPath}
+          state={worklistState}
+          aria-label={`Open order #${order.orderNo}`}
+        >
+          #{order.orderNo}
+          <ArrowTopRightIcon aria-hidden="true" />
+        </Link>
+      </th>
+      <td role="cell" className={styles.customerCell}>
+        <span className={styles.customerName}>{customer.displayName || "Unnamed customer"}</span>
+        <span className={styles.secondary}>{customer.email || customer.phoneNumber}</span>
+      </td>
+      <td role="cell" className={styles.deadlineCell}>
+        <span className={styles.mobileLabel} aria-hidden="true">Required by</span>
+        {dueDate ? (
+          <time dateTime={dueDate}>{dueDateLabel.format(new Date(dueDate))}</time>
+        ) : (
+          <span className={styles.secondary}>Not set</span>
+        )}
+        {deadlineLabel && (
+          <span className={styles.deadlineNote} data-overdue={row.views.includes("overdue")}>
+            {deadlineLabel}
+          </span>
+        )}
+      </td>
+      <td role="cell" className={styles.stageCell}>
+        <span className={styles.mobileLabel} aria-hidden="true">Stage</span>
+        <OrderStageBadge status={order.orderStatus} />
+      </td>
+      <td role="cell" className={styles.paymentCell}>
+        <span className={styles.mobileLabel} aria-hidden="true">Payment</span>
+        <PaymentStatusBadge status={order.paymentStatus} />
+      </td>
+      <td role="cell" className={styles.nextCell}>
+        <span className={styles.mobileLabel} aria-hidden="true">Next action</span>
+        {nextAction.id === "none" ? nextAction.label : (
+          <Link
+            to={`${orderPath}#order-next`}
+            state={worklistState}
+            className={styles.nextAction}
+            aria-label={`${nextAction.label} for order #${order.orderNo}`}
+          >
+            {nextAction.label}
+            <ArrowTopRightIcon aria-hidden="true" />
+          </Link>
+        )}
+      </td>
+      <td role="cell" className={styles.itemsCell}>
+        <span className={styles.mobileLabel} aria-hidden="true">Items</span>
+        <OrderItemSummary frames={order.frameOrder ?? []} paperweight={order.paperWeightOrder} />
+      </td>
+      <td role="cell" className={styles.menuCell}>
+        {canEdit && (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <button ref={editTrigger} type="button" className={styles.iconButton} aria-label={`Edit options for order #${order.orderNo}`}>
+                <DotsHorizontalIcon aria-hidden="true" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content
+              align="end"
+              onCloseAutoFocus={(event) => {
+                if (editFormOpening.current) {
+                  event.preventDefault();
+                  editFormOpening.current = false;
+                }
+              }}
+            >
+              {editOptions.map(({ stage, label }) => (
+                <DropdownMenu.Item
+                  key={stage}
+                  onSelect={() => {
+                    editFormOpening.current = true;
+                    onEdit(customer, stage, editTrigger.current);
                   }}
                 >
-                  Create new order
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setIsExportOpen(true)}
-                  disabled={!isAuthed || isAuthLoading}
-                >
-                  Export XLSX
-                </Button>
-              </Flex>
-            </Flex>
-            {isLoading && (
-              <Text size="2" color="gray">
-                Loading customers…
-              </Text>
+                  {label}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        )}
+      </td>
+    </tr>
+  );
+};
+
+const Home = () => {
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const activeView = readWorklistView(params.get("view"));
+  const worklistSearch = searchForView(activeView);
+  const search = typeof state?.worklistQuery === "string" ? state.worklistQuery : "";
+  const [modalOpen, setModalOpen] = useState(false);
+  const [currentFormStage, setCurrentFormStage] = useState<FormStage>("customer_data");
+  const [editingCustomer, setEditingCustomer] = useState<NormalisedCustomer | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [orderFormOpener, setOrderFormOpener] = useState<HTMLElement | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const { isAuthed, loading: isAuthLoading } = useAuth();
+
+  const orders = useQuery({
+    queryKey: ["customers", "order-worklist"],
+    queryFn: () => getCustomers({}),
+  });
+  const hasReadyOrders = Boolean(orders.data?.some(({ orderDetails }) => orderDetails?.orderStatus === "ready"));
+  const contacts = useQuery({
+    queryKey: READY_CONTACT_QUERY_KEY,
+    queryFn: getReadyContactedOrderIds,
+    enabled: hasReadyOrders,
+  });
+  const contactsAvailable = !hasReadyOrders || (!contacts.isError && contacts.data != null);
+  const needsReadyBalances = contactsAvailable && Boolean(orders.data?.some(({ orderDetails }) =>
+    orderDetails?.orderStatus === "ready" &&
+    orderDetails.paymentStatus === "final_balance_paid" &&
+    contacts.data?.includes(orderDetails.orderId),
+  ));
+  const { data: outstandingPenceByOrder } = useQuery({
+    queryKey: ["customers", "ready-payment-balances"],
+    queryFn: getReadyPaymentBalances,
+    enabled: needsReadyBalances,
+  });
+  const rows = useMemo(
+    () => buildOrderWorklist(orders.data ?? [], {
+      contactedOrderIds: contactsAvailable ? new Set(contacts.data) : undefined,
+      outstandingPenceByOrder,
+    }),
+    [orders.data, contacts.data, contactsAvailable, outstandingPenceByOrder],
+  );
+  const counts = getOrderWorklistCounts(rows);
+  const results = filterOrderWorklist(rows, activeView, search);
+  const latestOrderNumber = orders.data?.find(({ orderDetails }) => orderDetails?.orderNo)?.orderDetails?.orderNo;
+  const formDefaults = useMemo(
+    () => editingCustomer ? buildCustomerFormDefaults(editingCustomer) : null,
+    [editingCustomer],
+  );
+  const openingContactView = activeView === "ready-to-contact" && !contactsAvailable;
+  const loading = orders.isPending || (openingContactView && contacts.isPending);
+  const loadError = orders.isError || (openingContactView && contacts.isError);
+  const searchActive = Boolean(search.trim());
+
+  const updateSearch = (value: string) => {
+    setParams(worklistSearch, {
+      replace: true,
+      preventScrollReset: true,
+      state: { worklistQuery: value },
+    });
+  };
+
+  const clearSearch = () => {
+    updateSearch("");
+    searchInput.current?.focus();
+  };
+
+  const hrefForView = (view: WorklistView) => {
+    const query = searchForView(view);
+    return query ? `?${query}` : "/";
+  };
+
+  const openOrderForm = (customer: NormalisedCustomer | null, stage: FormStage, opener: HTMLElement | null) => {
+    setOrderFormOpener(opener);
+    setEditingCustomer(customer);
+    setCurrentFormStage(stage);
+    setModalOpen(true);
+  };
+
+  return (
+    <main className={styles.page} aria-labelledby="orders-heading" tabIndex={-1}>
+      <header className={styles.hero}>
+        <div className={styles.heroContent}>
+          <p className={styles.studioDate}><CalendarIcon aria-hidden="true" />{studioDateLabel.format(new Date())}</p>
+          <h1 id="orders-heading">Orders</h1>
+          <p className={styles.heroDescription}>Track deadlines, deposits and customer follow-ups.</p>
+          <div className={styles.heroActions}>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={(event) => openOrderForm(null, "customer_data", event.currentTarget)}
+            >
+              <PlusIcon aria-hidden="true" /> New order
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => setExportOpen(true)}
+              disabled={!isAuthed || isAuthLoading}
+            >
+              <ArrowDownIcon aria-hidden="true" /> Export XLSX
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section className={styles.panel} aria-label="Orders worklist">
+        <nav className={styles.views} aria-label="Order views">
+          {WORKLIST_VIEWS.map(({ id, label }) => (
+            <Link
+              key={id}
+              className={styles.viewLink}
+              aria-current={activeView === id ? "page" : undefined}
+              preventScrollReset
+              to={hrefForView(id)}
+              state={{ worklistQuery: search }}
+            >
+              {label}
+              {!orders.isPending && !orders.isError && (
+                <span className={styles.viewCount}>
+                  {id === "ready-to-contact" && !contactsAvailable ? "–" : counts[id]}
+                </span>
+              )}
+            </Link>
+          ))}
+        </nav>
+
+        <div className={styles.toolbar}>
+          <div className={styles.searchBox} role="search" aria-label="Orders">
+            <MagnifyingGlassIcon aria-hidden="true" />
+            <input
+              ref={searchInput}
+              aria-label="Search orders"
+              aria-describedby="orders-search-hint"
+              type="search"
+              placeholder="Order number, name, email or phone"
+              value={search}
+              onChange={(event) => updateSearch(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && search) {
+                  event.preventDefault();
+                  clearSearch();
+                }
+              }}
+            />
+            <span id="orders-search-hint" className={styles.visuallyHidden}>
+              Search by order number, customer name, email or phone. Press Escape to clear.
+            </span>
+            {search && (
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label="Clear search"
+                onClick={clearSearch}
+              >
+                <Cross2Icon aria-hidden="true" />
+              </button>
             )}
-            {isError && (
-              <Text size="2" color="red">
-                {(error as Error)?.message ?? "Failed to load customers."}
-              </Text>
+          </div>
+          <p className={styles.resultCount} role="status">
+            {!loading && !loadError && `${results.length} ${results.length === 1 ? "order" : "orders"}`}
+            {!loading && !loadError && searchActive && results.length === 0 && (
+              <span className={styles.visuallyHidden}>. No matching orders.</span>
             )}
-            {!isLoading && !isError && (
-              <CustomerTable
-                customers={customers}
-                isAdmin={isAdmin}
-                sort={sort}
-                onSortChange={setSort}
-                nextOrderNo={nextOrderNo}
-                isModalOpen={isModalOpen}
-                setIsModalOpen={setIsModalOpen}
-                setModalMode={setModalMode}
-                modalMode={modalMode}
-              />
-            )}
-          </Flex>
-        </Card>
-      <ExportOrdersModal
-        open={isExportOpen}
-        onOpenChange={setIsExportOpen}
-        canExport={isAuthed}
+          </p>
+        </div>
+
+        <HeightTransition layoutKey={search} fadeKey={activeView} className={styles.results} cancelOnFocus>
+          {loading ? (
+            <p className={styles.state} role="status">Loading {openingContactView ? "customer contact history" : "orders"}…</p>
+          ) : loadError ? (
+            <div className={styles.state} role="alert">
+              <h2>{orders.isError ? "Couldn’t load orders" : "Couldn’t load contact history"}</h2>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => void (orders.isError ? orders.refetch() : contacts.refetch())}
+              >
+                Try again
+              </button>
+            </div>
+          ) : results.length === 0 ? (
+            <div className={styles.state}>
+              <h2>{searchActive ? "No matching orders" : activeView === "all" ? "No orders yet" : "You’re all caught up"}</h2>
+              <p>{searchActive ? "Try a different order number, name, email or phone." : emptyViewMessage[activeView]}</p>
+              {searchActive && (
+                <button type="button" className={styles.secondaryButton} onClick={clearSearch}>
+                  Clear search
+                </button>
+              )}
+            </div>
+          ) : (
+            <table className={styles.table} aria-label="Orders" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Order</th>
+                  <th role="columnheader" scope="col">Customer</th>
+                  <th role="columnheader" scope="col">Required by</th>
+                  <th role="columnheader" scope="col">Stage</th>
+                  <th role="columnheader" scope="col">Payment</th>
+                  <th role="columnheader" scope="col">Next action</th>
+                  <th role="columnheader" scope="col">Items</th>
+                  <th role="columnheader" scope="col"><span className={styles.visuallyHidden}>Edit options</span></th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {results.map((row) => (
+                  <OrderRow
+                    key={row.order.orderId}
+                    row={row}
+                    worklistSearch={worklistSearch}
+                    worklistQuery={search}
+                    onEdit={openOrderForm}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </HeightTransition>
+      </section>
+
+      <CreateNewOrderModal
+        modalMode={editingCustomer ? "edit" : "create"}
+        isModalOpen={modalOpen}
+        nextOrderNo={latestOrderNumber}
+        onCancel={() => setModalOpen(false)}
+        setCurrentFormStage={setCurrentFormStage}
+        currentFormStage={currentFormStage}
+        currentCustomerForm={formDefaults}
+        returnFocusTo={orderFormOpener}
       />
-    </Box>
+      <ExportOrdersModal open={exportOpen} onOpenChange={setExportOpen} canExport={isAuthed} />
+    </main>
   );
 };
 

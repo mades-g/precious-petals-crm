@@ -1,8 +1,5 @@
 import { ORDER_STATUS_OPTIONS } from "@/services/pb/constants";
-import type {
-  OrderPaymentsPaymentTypeOptions,
-  OrdersOrderStatusOptions,
-} from "@/services/pb/types";
+import type { OrdersOrderStatusOptions } from "@/services/pb/types";
 
 const MANUAL_ORDER_STATUS_TRANSITIONS: Record<
   OrdersOrderStatusOptions,
@@ -33,13 +30,6 @@ export const canManuallyUpdateOrderStatus = (
   currentStatus: OrdersOrderStatusOptions,
   nextStatus: OrdersOrderStatusOptions,
 ) => MANUAL_ORDER_STATUS_TRANSITIONS[currentStatus].includes(nextStatus);
-
-export const shouldAutoMoveOrderToChosenAfterPayment = (
-  currentStatus?: OrdersOrderStatusOptions | null,
-  paymentType?: OrderPaymentsPaymentTypeOptions,
-) =>
-  currentStatus === "to_choose" &&
-  (paymentType === "second_deposit" || paymentType === "final_balance");
 
 export const getCompletionDrivenOrderStatus = (
   currentStatus: OrdersOrderStatusOptions,

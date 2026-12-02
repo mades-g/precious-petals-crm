@@ -1,7 +1,6 @@
-import { useMemo, useState, type FC } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FC } from "react";
 import { Cross2Icon } from "@radix-ui/react-icons";
 import {
-  Box,
   Button,
   Card,
   Flex,
@@ -9,7 +8,6 @@ import {
   IconButton,
   Popover,
   Select,
-  Table,
   Text,
   TextField,
 } from "@radix-ui/themes";
@@ -29,14 +27,22 @@ import {
   toDateOnlyValue,
 } from "@/utils";
 import type { CreateOrderPaymentDraft } from "@/api/order-payments";
+import HeightTransition from "@/components/height-transition/height-transition";
 
 import "react-day-picker/dist/style.css";
+import styles from "./order-payments-card.module.css";
 
 const PAYMENT_TYPE_OPTIONS: OrderPaymentsPaymentTypeOptions[] = [
   "first_deposit",
   "second_deposit",
   "final_balance",
   "other",
+];
+const PAYMENT_HISTORY_ORDER: OrderPaymentsPaymentTypeOptions[] = [
+  "first_deposit",
+  "second_deposit",
+  "other",
+  "final_balance",
 ];
 
 const PAPERWEIGHT_ONLY_ARTIST_HOURS = "0.1";
@@ -47,10 +53,8 @@ type PaymentDatePickerProps = {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
-  label?: string;
+  label: string;
   disabled?: boolean;
-  size?: "1" | "2";
-  width?: string;
   allowClear?: boolean;
 };
 
@@ -60,47 +64,53 @@ const PaymentDatePicker: FC<PaymentDatePickerProps> = ({
   placeholder,
   label,
   disabled,
-  size = "2",
-  width = "100%",
   allowClear,
-}) => (
-  <Flex gap="2" align="center">
-    <Popover.Root>
-      <Popover.Trigger>
-        <Button
+}) => {
+  const [open, setOpen] = useState(false);
+  const valueId = useId();
+  const selected = value ? parseDateOnly(value.slice(0, 10)) : undefined;
+
+  return (
+    <div className={styles.dateField}>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger>
+          <Button
+            type="button"
+            aria-label={label}
+            aria-describedby={valueId}
+            variant="outline"
+            disabled={disabled}
+          >
+            <span id={valueId}>{value ? formatDate(value) : placeholder}</span>
+          </Button>
+        </Popover.Trigger>
+        <Popover.Content align="start" collisionPadding={8} className={styles.calendar}>
+          <DayPicker
+            locale={enGB}
+            mode="single"
+            defaultMonth={selected}
+            selected={selected}
+            onSelect={(date) => {
+              onChange(date ? toDateOnlyValue(date) : "");
+              setOpen(false);
+            }}
+          />
+        </Popover.Content>
+      </Popover.Root>
+      {allowClear && value ? (
+        <IconButton
+          aria-label={`Clear ${label}`}
+          variant="ghost"
           type="button"
-          aria-label={label}
-          variant="outline"
-          size={size}
+          onClick={() => onChange("")}
           disabled={disabled}
-          style={{ width }}
         >
-          {value ? formatDate(value) : placeholder}
-        </Button>
-      </Popover.Trigger>
-      <Popover.Content align="start">
-        <DayPicker
-          locale={enGB}
-          mode="single"
-          selected={value ? parseDateOnly(value) : undefined}
-          onSelect={(date) => onChange(date ? toDateOnlyValue(date) : "")}
-        />
-      </Popover.Content>
-    </Popover.Root>
-    {allowClear && value ? (
-      <IconButton
-        aria-label={`Clear ${label ?? "date"}`}
-        size={size}
-        variant="ghost"
-        type="button"
-        onClick={() => onChange("")}
-        disabled={disabled}
-      >
-        <Cross2Icon height="16" width="16" />
-      </IconButton>
-    ) : null}
-  </Flex>
-);
+          <Cross2Icon height="16" width="16" />
+        </IconButton>
+      ) : null}
+    </div>
+  );
+};
 
 type OrderPaymentsCardProps = {
   payments: OrderPaymentsResponse[];
@@ -111,18 +121,10 @@ type OrderPaymentsCardProps = {
   orderRequiredBy?: string | null;
   orderArtistHours?: number | null;
   isPaperweightOnly?: boolean;
-  onCreate: (
-    payload: CreateOrderPaymentDraft & {
-      requiredBy?: string;
-      artistHours?: number;
-    },
-  ) => Promise<unknown>;
+  onCreate: (payload: CreateOrderPaymentDraft) => Promise<unknown>;
   onUpdate: (payload: {
     id: string;
-    data: CreateOrderPaymentDraft & {
-      requiredBy?: string;
-      artistHours?: number;
-    };
+    data: CreateOrderPaymentDraft;
   }) => Promise<unknown>;
   disabled?: boolean;
 };
@@ -140,6 +142,10 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
   onUpdate,
   disabled,
 }) => {
+  const formId = useId();
+  const historyHeadingId = useId();
+  const editAmountInput = useRef<HTMLInputElement>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
   const [amount, setAmount] = useState("");
   const [paymentType, setPaymentType] =
     useState<OrderPaymentsPaymentTypeOptions | undefined>(undefined);
@@ -148,6 +154,8 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
   const [requiredBy, setRequiredBy] = useState("");
   const [artistHours, setArtistHours] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState("");
   const hasOutstanding =
     typeof outstanding === "number" && Number.isFinite(outstanding);
   const roundCurrency = (value: number) =>
@@ -161,11 +169,15 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
   const [editRequiredBy, setEditRequiredBy] = useState("");
   const [editArtistHours, setEditArtistHours] = useState("");
 
+  useEffect(() => {
+    if (editingId) editAmountInput.current?.focus();
+  }, [editingId]);
+
   const hasPayments = payments.length > 0;
   const hasSecondDeposit = payments.some(
     (payment) => payment.paymentType === "second_deposit",
   );
-  const inputsDisabled = Boolean(disabled) || isSaving;
+  const inputsDisabled = Boolean(disabled) || isSaving || isLoading || isError;
   const outstandingLabel = useMemo(() => {
     if (typeof outstanding !== "number") return null;
     return formatCurrency(outstanding) ?? undefined;
@@ -200,6 +212,10 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
     type === "second_deposit" || type === "final_balance";
   const requiresArtistHours = (type: OrderPaymentsPaymentTypeOptions) =>
     type === "second_deposit" || type === "final_balance";
+
+  const paymentShowsRequiredBy = paymentType !== undefined && requiresRequiredBy(paymentType);
+  const paymentShowsArtistHours = paymentType !== undefined && requiresArtistHours(paymentType);
+  const editPaymentFields = `edit-${requiresRequiredBy(editPaymentType)}-${requiresArtistHours(editPaymentType)}`;
 
   const getDefaultArtistHours = () =>
     orderArtistHours != null
@@ -289,6 +305,7 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
   };
 
   const handleSubmit = async () => {
+    setSaveMessage("");
     if (!paymentType) {
       setSubmitError("Select a payment type.");
       return;
@@ -373,6 +390,7 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
       setNotes("");
       setRequiredBy("");
       setArtistHours("");
+      setSaveMessage("Payment added.");
     } catch (error) {
       setSubmitError(
         error instanceof Error ? error.message : "Failed to save payment.",
@@ -392,7 +410,7 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
         ? String(orderArtistHours)
         : getDefaultArtistHours(),
     );
-    setSubmitError(null);
+    setEditError(null);
   };
 
   const cancelEdit = () => {
@@ -403,26 +421,28 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
     setEditNotes("");
     setEditRequiredBy("");
     setEditArtistHours("");
-    setSubmitError(null);
+    setEditError(null);
+    requestAnimationFrame(() => editTrigger.current?.focus());
   };
 
   const handleUpdate = async (payment: OrderPaymentsResponse) => {
+    setSaveMessage("");
     const parsedAmount = Number(editAmount);
     if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
-      setSubmitError("Enter a valid amount.");
+      setEditError("Enter a valid amount.");
       return;
     }
     if (!allowsZeroAmount(editPaymentType) && parsedAmount === 0) {
-      setSubmitError("Amount must be greater than 0 for this payment type.");
+      setEditError("Amount must be greater than 0 for this payment type.");
       return;
     }
     const maxAllowed = maxAllowedForEdit(payment);
     if (maxAllowed != null && parsedAmount > maxAllowed) {
-      setSubmitError("Amount exceeds outstanding balance.");
+      setEditError("Amount exceeds outstanding balance.");
       return;
     }
     if (hasDuplicateType(editPaymentType, payment.id)) {
-      setSubmitError("That payment type is already recorded.");
+      setEditError("That payment type is already recorded.");
       return;
     }
     if (
@@ -433,7 +453,7 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
         currentType: payment.paymentType,
       })
     ) {
-      setSubmitError(
+      setEditError(
         "Record first deposit before adding second deposit or final balance.",
       );
       return;
@@ -443,25 +463,25 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
       maxAllowed != null &&
       !isZeroRemaining(maxAllowed - parsedAmount)
     ) {
-      setSubmitError("Final balance must clear the remaining total.");
+      setEditError("Final balance must clear the remaining total.");
       return;
     }
     if (requiresNotes(editPaymentType) && editNotes.trim() === "") {
-      setSubmitError("Notes are required for Other payments.");
+      setEditError("Notes are required for Other payments.");
       return;
     }
     if (requiresRequiredBy(editPaymentType) && editRequiredBy.trim() === "") {
-      setSubmitError(
+      setEditError(
         "Required by date is required for second deposits and final balances.",
       );
       return;
     }
     if (requiresRequiredBy(editPaymentType) && !parseDateOnly(editRequiredBy)) {
-      setSubmitError("Enter a valid required by date.");
+      setEditError("Enter a valid required by date.");
       return;
     }
     if (requiresArtistHours(editPaymentType) && editArtistHours.trim() === "") {
-      setSubmitError(
+      setEditError(
         "Artist hours are required for second deposits and final balances.",
       );
       return;
@@ -471,11 +491,11 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
       requiresArtistHours(editPaymentType) &&
       (!Number.isFinite(parsedEditArtistHours) || parsedEditArtistHours <= 0)
     ) {
-      setSubmitError("Artist hours must be a finite number greater than 0.");
+      setEditError("Artist hours must be a finite number greater than 0.");
       return;
     }
 
-    setSubmitError(null);
+    setEditError(null);
     try {
       await onUpdate({
         id: payment.id,
@@ -493,33 +513,52 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
         },
       });
       cancelEdit();
+      setSaveMessage("Payment updated.");
     } catch (error) {
-      setSubmitError(
+      setEditError(
         error instanceof Error ? error.message : "Failed to update payment.",
       );
     }
   };
 
+  const orderedPayments = payments.slice().sort((left, right) => {
+    const leftRank = PAYMENT_HISTORY_ORDER.indexOf(left.paymentType);
+    const rightRank = PAYMENT_HISTORY_ORDER.indexOf(right.paymentType);
+    if (leftRank === rightRank) return 0;
+    if (leftRank === -1) return 1;
+    if (rightRank === -1) return -1;
+    return leftRank - rightRank;
+  });
+
   return (
-    <Card>
-      <Flex direction="column" gap="3">
-        <Flex justify="between" align="center" wrap="wrap" gap="2">
-          <Heading size="4">Payments</Heading>
-          {outstandingLabel ? (
+    <Card className={styles.card}>
+      <Flex direction="column" gap="4">
+        <Flex justify="between" align="baseline" wrap="wrap" gap="2">
+          <Heading as="h2" size="4">Payments</Heading>
+          {outstandingLabel && (
             <Text size="2" color="gray" weight="bold">
               Outstanding balance (incl. VAT): {outstandingLabel}
             </Text>
-          ) : null}
+          )}
         </Flex>
 
-        <Flex justify="between" align="end" wrap="wrap" gap="3">
-          <Flex gap="3" align="end" wrap="wrap">
-            <Box style={{ minWidth: 150 }}>
-              <Text size="1" color="gray">
-                Amount paid
-              </Text>
+        <form
+          aria-label="Add payment"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!inputsDisabled) void handleSubmit();
+          }}
+        >
+          <HeightTransition
+            layoutKey={`${paymentShowsRequiredBy}-${paymentShowsArtistHours}`}
+            className={styles.heightTransition}
+            contentClassName={styles.formGrid}
+          >
+            <div className={styles.field}>
+              <label htmlFor={`${formId}-amount`}>Amount paid</label>
               <TextField.Root
-                aria-label="Amount paid"
+                id={`${formId}-amount`}
                 type="number"
                 inputMode="decimal"
                 min="0"
@@ -528,75 +567,52 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
                 onChange={(event) => setAmount(event.target.value)}
                 disabled={inputsDisabled}
               />
-            </Box>
-            <Box style={{ minWidth: 180 }}>
-              <Flex direction="column" gap="1" align="start">
-                <Text size="1" color="gray">
-                  Payment type
-                </Text>
-                <Select.Root
-                  value={paymentType ?? ""}
-                  onValueChange={(value) => {
-                    const next = value as OrderPaymentsPaymentTypeOptions;
-                    handlePaymentTypeChange(next);
-                  }}
-                  disabled={inputsDisabled}
-                >
-                  <Select.Trigger
-                    aria-label="Payment type"
-                    disabled={inputsDisabled}
-                    placeholder="Select payment type"
-                  />
-                  <Select.Content>
-                    {PAYMENT_TYPE_OPTIONS.map((option) => (
-                      <Select.Item
-                        key={option}
-                        value={option}
-                        disabled={isPaymentTypeDisabled(option)}
-                      >
-                        {formatSnakeCase(option)}
-                      </Select.Item>
-                    ))}
-                  </Select.Content>
-                </Select.Root>
-              </Flex>
-            </Box>
-            <Box style={{ minWidth: 150 }}>
-              <Text size="1" color="gray">
-                Paid date
-              </Text>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor={`${formId}-type`}>Payment type</label>
+              <Select.Root
+                value={paymentType ?? ""}
+                onValueChange={(value) => handlePaymentTypeChange(value as OrderPaymentsPaymentTypeOptions)}
+                disabled={inputsDisabled}
+              >
+                <Select.Trigger id={`${formId}-type`} placeholder="Select payment type" />
+                <Select.Content>
+                  {PAYMENT_TYPE_OPTIONS.map((option) => (
+                    <Select.Item key={option} value={option} disabled={isPaymentTypeDisabled(option)}>
+                      {formatSnakeCase(option)}
+                    </Select.Item>
+                  ))}
+                </Select.Content>
+              </Select.Root>
+            </div>
+            <div className={styles.field}>
+              <span>Paid date</span>
               <PaymentDatePicker
                 label="Paid date"
                 value={paidAt}
                 onChange={setPaidAt}
                 placeholder="Pick date"
                 disabled={inputsDisabled}
-                width="150px"
               />
-            </Box>
-            {paymentType && requiresRequiredBy(paymentType) ? (
-              <Box style={{ minWidth: 170 }}>
-                <Text size="1" color="gray">
-                  Required by
-                </Text>
+            </div>
+            {paymentShowsRequiredBy && (
+              <div className={styles.field}>
+                <span>Required by</span>
                 <PaymentDatePicker
                   label="Required by"
                   value={requiredBy}
                   onChange={setRequiredBy}
                   placeholder="Pick date"
                   disabled={inputsDisabled}
-                  width="170px"
                   allowClear
                 />
-              </Box>
-            ) : null}
-            {paymentType && requiresArtistHours(paymentType) ? (
-              <Box style={{ minWidth: 160 }}>
-                <Text size="1" color="gray">
-                  Artist hours
-                </Text>
+              </div>
+            )}
+            {paymentShowsArtistHours && (
+              <div className={styles.field}>
+                <label htmlFor={`${formId}-artist-hours`}>Artist hours</label>
                 <TextField.Root
-                  aria-label="Artist hours"
+                  id={`${formId}-artist-hours`}
                   type="number"
                   min="0"
                   step="0.1"
@@ -604,247 +620,203 @@ const OrderPaymentsCard: FC<OrderPaymentsCardProps> = ({
                   onChange={(event) => setArtistHours(event.target.value)}
                   disabled={inputsDisabled}
                 />
-              </Box>
-            ) : null}
-            <Box style={{ minWidth: 200, maxWidth: 260 }}>
-              <Text size="1" color="gray">
-                Notes
-              </Text>
+              </div>
+            )}
+            <div className={`${styles.field} ${styles.notes}`}>
+              <label htmlFor={`${formId}-notes`}>Notes</label>
               <TextField.Root
-                aria-label="Notes"
+                id={`${formId}-notes`}
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 disabled={inputsDisabled}
               />
-            </Box>
-          </Flex>
-          <Button onClick={handleSubmit} disabled={inputsDisabled}>
-            {isSaving ? "Saving..." : "Add payment"}
-          </Button>
-        </Flex>
-        {disabled ? (
-          <Text size="1" color="gray">
-            Payments are disabled for cancelled orders.
-          </Text>
-        ) : null}
+            </div>
+          </HeightTransition>
+          {submitError && <p className={styles.error} role="alert">{submitError}</p>}
+          <div className={styles.actions}>
+            <Button type="submit" disabled={inputsDisabled}>
+              {isSaving && !editingId ? "Saving…" : "Add payment"}
+            </Button>
+          </div>
+        </form>
 
-        {submitError ? (
-          <Text size="2" color="red">
-            {submitError}
-          </Text>
-        ) : null}
+        {disabled && <Text size="1" color="gray">Payments are disabled for cancelled orders.</Text>}
+        <p role="status" className={styles.saveMessage}>{saveMessage}</p>
 
-        {isLoading ? (
-          <Text size="2" color="gray">
-            Loading payment history…
-          </Text>
-        ) : isError ? (
-          <Text size="2" color="red">
-            Failed to load payment history.
-          </Text>
-        ) : !hasPayments ? (
-          <Text size="2" color="gray">
-            No payments recorded yet.
-          </Text>
-        ) : (
-          <Table.Root>
-            <Table.Header>
-              <Table.Row>
-                <Table.ColumnHeaderCell>Date</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Type</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Amount</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Required by</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Artist hours</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>Notes</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell />
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {payments
-                .slice()
-                .sort((a, b) => {
-                  const order: OrderPaymentsPaymentTypeOptions[] = [
-                    "first_deposit",
-                    "second_deposit",
-                    "other",
-                    "final_balance",
-                  ];
-                  const aIndex = order.indexOf(a.paymentType);
-                  const bIndex = order.indexOf(b.paymentType);
-                  if (aIndex === bIndex) return 0;
-                  if (aIndex === -1) return 1;
-                  if (bIndex === -1) return -1;
-                  return aIndex - bIndex;
-                })
-                .map((payment) => {
-                  const displayDate = payment.paidAt || payment.created || "";
-                  const isEditing = editingId === payment.id;
-                  const showsConfirmationDetails =
-                    payment.paymentType === "second_deposit" ||
-                    (payment.paymentType === "final_balance" &&
-                      !hasSecondDeposit);
-                  return (
-                    <Table.Row key={payment.id}>
-                      <Table.Cell>
+        <section className={styles.history} aria-labelledby={historyHeadingId}>
+          <Heading as="h3" id={historyHeadingId} size="3">Payment history</Heading>
+          {isLoading ? (
+            <Text as="p" role="status" size="2" color="gray">Loading payment history…</Text>
+          ) : isError ? (
+            <Text as="p" role="status" size="2" color="red">Failed to load payment history.</Text>
+          ) : !hasPayments ? (
+            <Text as="p" size="2" color="gray">No payments recorded yet.</Text>
+          ) : (
+            <ul className={styles.historyList} role="list">
+              {orderedPayments.map((payment) => {
+                const displayDate = payment.paidAt || payment.created || "";
+                const isEditing = editingId === payment.id;
+                const showsConfirmationDetails =
+                  payment.paymentType === "second_deposit" ||
+                  (payment.paymentType === "final_balance" && !hasSecondDeposit);
+                const label = formatSnakeCase(payment.paymentType);
+                const rowId = `${formId}-payment-${payment.id}`;
+
+                return (
+                  <li key={payment.id}>
+                    <article className={styles.historyItem} aria-labelledby={`${rowId}-title`}>
+                      <header className={styles.historyItemHeader}>
+                        <div>
+                          <h4 id={`${rowId}-title`}>{label}</h4>
+                          {displayDate && <p>{formatDate(displayDate)}</p>}
+                        </div>
+                        <strong>{formatCurrency(payment.amount) ?? payment.amount}</strong>
+                        <Button
+                          className={styles.editButton}
+                          type="button"
+                          variant="outline"
+                          size="1"
+                          hidden={isEditing}
+                          aria-label={`Edit ${label.toLowerCase()} payment`}
+                          onClick={(event) => {
+                            editTrigger.current = event.currentTarget;
+                            startEdit(payment);
+                          }}
+                          disabled={inputsDisabled}
+                        >
+                          Edit
+                        </Button>
+                      </header>
+                      <HeightTransition
+                        layoutKey={isEditing ? editPaymentFields : "details"}
+                        className={styles.heightTransition}
+                        contentClassName={styles.historyContent}
+                      >
                         {isEditing ? (
-                          <PaymentDatePicker
-                            label="Edit paid date"
-                            value={editPaidAt}
-                            onChange={setEditPaidAt}
-                            placeholder="Pick date"
-                            disabled={inputsDisabled}
-                            size="1"
-                            width="130px"
-                          />
-                        ) : displayDate ? (
-                          formatDate(displayDate)
-                        ) : (
-                          ""
-                        )}
-                      </Table.Cell>
-                      <Table.Cell>
-                        {isEditing ? (
-                          <Select.Root
-                            value={editPaymentType}
-                            onValueChange={(value) => {
-                              const next =
-                                value as OrderPaymentsPaymentTypeOptions;
-                              handleEditPaymentTypeChange(next);
+                          <form
+                            className={styles.editForm}
+                            aria-label={`Edit ${label.toLowerCase()} payment`}
+                            noValidate
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              if (!inputsDisabled) void handleUpdate(payment);
                             }}
-                            disabled={inputsDisabled}
                           >
-                            <Select.Trigger
-                              aria-label="Edit payment type"
-                              disabled={inputsDisabled}
-                            />
-                            <Select.Content>
-                              {PAYMENT_TYPE_OPTIONS.map((option) => (
-                                <Select.Item
-                                  key={option}
-                                  value={option}
-                                  disabled={isPaymentTypeDisabled(option, {
-                                    excludeId: payment.id,
-                                    currentType: payment.paymentType,
-                                  })}
+                            <div className={styles.formGrid}>
+                              <div className={styles.field}>
+                                <label htmlFor={`${rowId}-amount`}>Edit amount paid</label>
+                                <TextField.Root
+                                  id={`${rowId}-amount`}
+                                  ref={editAmountInput}
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0"
+                                  step="0.01"
+                                  value={editAmount}
+                                  onChange={(event) => setEditAmount(event.target.value)}
+                                  disabled={inputsDisabled}
+                                />
+                              </div>
+                              <div className={styles.field}>
+                                <label htmlFor={`${rowId}-type`}>Edit payment type</label>
+                                <Select.Root
+                                  value={editPaymentType}
+                                  onValueChange={(value) => handleEditPaymentTypeChange(value as OrderPaymentsPaymentTypeOptions)}
+                                  disabled={inputsDisabled}
                                 >
-                                  {formatSnakeCase(option)}
-                                </Select.Item>
-                              ))}
-                            </Select.Content>
-                          </Select.Root>
-                        ) : (
-                          formatSnakeCase(payment.paymentType)
+                                  <Select.Trigger id={`${rowId}-type`} />
+                                  <Select.Content>
+                                    {PAYMENT_TYPE_OPTIONS.map((option) => (
+                                      <Select.Item
+                                        key={option}
+                                        value={option}
+                                        disabled={isPaymentTypeDisabled(option, {
+                                          excludeId: payment.id,
+                                          currentType: payment.paymentType,
+                                        })}
+                                      >
+                                        {formatSnakeCase(option)}
+                                      </Select.Item>
+                                    ))}
+                                  </Select.Content>
+                                </Select.Root>
+                              </div>
+                              <div className={styles.field}>
+                                <span>Edit paid date</span>
+                                <PaymentDatePicker
+                                  label="Edit paid date"
+                                  value={editPaidAt}
+                                  onChange={setEditPaidAt}
+                                  placeholder="Pick date"
+                                  disabled={inputsDisabled}
+                                />
+                              </div>
+                              {requiresRequiredBy(editPaymentType) && (
+                                <div className={styles.field}>
+                                  <span>Edit required by</span>
+                                  <PaymentDatePicker
+                                    label="Edit required by"
+                                    value={editRequiredBy}
+                                    onChange={setEditRequiredBy}
+                                    placeholder="Pick date"
+                                    disabled={inputsDisabled}
+                                    allowClear
+                                  />
+                                </div>
+                              )}
+                              {requiresArtistHours(editPaymentType) && (
+                                <div className={styles.field}>
+                                  <label htmlFor={`${rowId}-artist-hours`}>Edit artist hours</label>
+                                  <TextField.Root
+                                    id={`${rowId}-artist-hours`}
+                                    type="number"
+                                    min="0"
+                                    step="0.1"
+                                    value={editArtistHours}
+                                    onChange={(event) => setEditArtistHours(event.target.value)}
+                                    disabled={inputsDisabled}
+                                  />
+                                </div>
+                              )}
+                              <div className={`${styles.field} ${styles.notes}`}>
+                                <label htmlFor={`${rowId}-notes`}>Edit notes</label>
+                                <TextField.Root
+                                  id={`${rowId}-notes`}
+                                  value={editNotes}
+                                  onChange={(event) => setEditNotes(event.target.value)}
+                                  disabled={inputsDisabled}
+                                />
+                              </div>
+                            </div>
+                            {editError && <p className={styles.error} role="alert">{editError}</p>}
+                            <div className={styles.actions}>
+                              <Button type="button" variant="outline" onClick={cancelEdit} disabled={inputsDisabled}>
+                                Cancel
+                              </Button>
+                              <Button type="submit" disabled={inputsDisabled}>
+                                {isSaving ? "Saving…" : "Save"}
+                              </Button>
+                            </div>
+                          </form>
+                        ) : (payment.notes || (showsConfirmationDetails && (orderRequiredBy || orderArtistHours != null))) && (
+                          <dl className={styles.historyDetails}>
+                            {showsConfirmationDetails && orderRequiredBy && (
+                              <div><dt>Required by</dt><dd>{orderRequiredBy}</dd></div>
+                            )}
+                            {showsConfirmationDetails && orderArtistHours != null && (
+                              <div><dt>Artist hours</dt><dd>{orderArtistHours}</dd></div>
+                            )}
+                            {payment.notes && <div className={styles.notes}><dt>Notes</dt><dd>{payment.notes}</dd></div>}
+                          </dl>
                         )}
-                      </Table.Cell>
-                      <Table.Cell>
-                        {isEditing ? (
-                          <TextField.Root
-                            aria-label="Edit amount paid"
-                            type="number"
-                            inputMode="decimal"
-                            min="0"
-                            step="0.01"
-                            value={editAmount}
-                            onChange={(event) =>
-                              setEditAmount(event.target.value)
-                            }
-                            disabled={inputsDisabled}
-                          />
-                        ) : (
-                          (formatCurrency(payment.amount) ?? payment.amount)
-                        )}
-                      </Table.Cell>
-                      <Table.Cell>
-                        {isEditing && requiresRequiredBy(editPaymentType) ? (
-                          <PaymentDatePicker
-                            label="Edit required by"
-                            value={editRequiredBy}
-                            onChange={setEditRequiredBy}
-                            placeholder="Pick date"
-                            disabled={inputsDisabled}
-                            size="1"
-                            width="130px"
-                            allowClear
-                          />
-                        ) : showsConfirmationDetails && orderRequiredBy ? (
-                          orderRequiredBy
-                        ) : (
-                          ""
-                        )}
-                      </Table.Cell>
-                      <Table.Cell>
-                        {isEditing && requiresArtistHours(editPaymentType) ? (
-                          <TextField.Root
-                            aria-label="Edit artist hours"
-                            type="number"
-                            min="0"
-                            step="0.1"
-                            value={editArtistHours}
-                            onChange={(event) =>
-                              setEditArtistHours(event.target.value)
-                            }
-                            disabled={inputsDisabled}
-                          />
-                        ) : showsConfirmationDetails ? (
-                          orderArtistHours != null ? (
-                            String(orderArtistHours)
-                          ) : (
-                            ""
-                          )
-                        ) : (
-                          ""
-                        )}
-                      </Table.Cell>
-                      <Table.Cell>
-                        {isEditing ? (
-                          <TextField.Root
-                            aria-label="Edit notes"
-                            value={editNotes}
-                            onChange={(event) =>
-                              setEditNotes(event.target.value)
-                            }
-                            disabled={inputsDisabled}
-                          />
-                        ) : (
-                          (payment.notes ?? "")
-                        )}
-                      </Table.Cell>
-                      <Table.Cell>
-                        {isEditing ? (
-                          <Flex gap="2">
-                            <Button
-                              size="1"
-                              onClick={() => handleUpdate(payment)}
-                              disabled={inputsDisabled}
-                            >
-                              Save
-                            </Button>
-                            <Button
-                              size="1"
-                              variant="soft"
-                              onClick={cancelEdit}
-                              disabled={inputsDisabled}
-                            >
-                              Cancel
-                            </Button>
-                          </Flex>
-                        ) : (
-                          <Button
-                            size="1"
-                            variant="soft"
-                            onClick={() => startEdit(payment)}
-                            disabled={inputsDisabled}
-                          >
-                            Edit
-                          </Button>
-                        )}
-                      </Table.Cell>
-                    </Table.Row>
-                  );
-                })}
-            </Table.Body>
-          </Table.Root>
-        )}
+                      </HeightTransition>
+                    </article>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </Flex>
     </Card>
   );

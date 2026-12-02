@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { OrderPaymentsResponse, OrderPaymentsPaymentTypeOptions } from "@/services/pb/types";
 import { formatDate } from "@/utils";
 import OrderPaymentsCard from "./OrderPaymentsCard";
+import styles from "./order-payments-card.module.css";
 
 type CardProps = ComponentProps<typeof OrderPaymentsCard>;
 
@@ -66,10 +67,43 @@ const chooseDate = async (label: string) => {
   return formatDate(date);
 };
 
-const finalRow = () => screen.getByRole("row", { name: /Final balance/ });
+const finalRow = () => screen.getByRole("article", { name: "Final balance" });
+const editFinalBalance = () => fireEvent.click(
+  within(finalRow()).getByRole("button", { name: "Edit final balance payment" }),
+);
 const addPayment = () => fireEvent.click(screen.getByRole("button", { name: "Add payment" }));
 
+const mockHeightFrames = (section: HTMLElement, height: () => number) => {
+  const wrapper = section.querySelector<HTMLDivElement>(`.${styles.heightTransition}`)!;
+  const measure = () => new DOMRect(0, 0, 400, height());
+  vi.spyOn(wrapper, "getBoundingClientRect").mockImplementation(measure);
+  vi.spyOn(wrapper.firstElementChild!, "getBoundingClientRect").mockImplementation(measure);
+  const animate = vi.fn().mockReturnValue({ cancel: vi.fn(), playState: "running" });
+  wrapper.animate = animate;
+  return () => animate.mock.calls.map(([frames]) => (frames as Keyframe[]).map(({ height }) => height));
+};
+
 describe("OrderPaymentsCard confirmation on final balance", () => {
+  it("animates the confirmation fields when payment types change the form height", async () => {
+    renderCard();
+    const form = screen.getByRole("form", { name: "Add payment" });
+    const frames = mockHeightFrames(form, () =>
+      form.querySelector('input[id$="-artist-hours"]') ? 180 : 120,
+    );
+
+    await selectPaymentType("Second deposit");
+    expect(within(form).getByRole("button", { name: "Required by" })).toBeVisible();
+    expect(within(form).getByRole("spinbutton", { name: "Artist hours" })).toBeVisible();
+
+    await selectPaymentType("Final balance");
+    expect(frames()).toEqual([["120px", "180px"]]);
+
+    await selectPaymentType("Other");
+    expect(within(form).queryByRole("button", { name: "Required by" })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("spinbutton", { name: "Artist hours" })).not.toBeInTheDocument();
+    expect(frames()).toEqual([["120px", "180px"], ["180px", "120px"]]);
+  });
+
   it("collects required by and artist hours when the second deposit is skipped", async () => {
     const props = renderCard();
     await selectPaymentType("Final balance");
@@ -149,7 +183,7 @@ describe("OrderPaymentsCard confirmation on final balance", () => {
 
   it("can repair a legacy final payment by filling its missing confirmation details", async () => {
     const props = renderCard({ payments: [payment("final_balance", 900)], outstanding: 0 });
-    fireEvent.click(within(finalRow()).getByRole("button", { name: "Edit" }));
+    editFinalBalance();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText(/Required by date is required/)).toBeInTheDocument();
 
@@ -170,7 +204,7 @@ describe("OrderPaymentsCard confirmation on final balance", () => {
       payments: [payment("final_balance", 900)], outstanding: 0,
       orderRequiredBy: "20/11/2026", orderArtistHours: artistHours,
     });
-    fireEvent.click(within(finalRow()).getByRole("button", { name: "Edit" }));
+    editFinalBalance();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(screen.getByText("Artist hours must be a finite number greater than 0.")).toBeInTheDocument();
@@ -183,11 +217,11 @@ describe("OrderPaymentsCard confirmation on final balance", () => {
       outstanding: 0, orderRequiredBy: "20/11/2026", orderArtistHours: 4.5,
     });
     const confirmationRow = hasSecond
-      ? screen.getByRole("row", { name: /Second deposit/ })
+      ? screen.getByRole("article", { name: "Second deposit" })
       : finalRow();
-    expect(within(confirmationRow).getByRole("cell", { name: "20/11/2026" })).toBeInTheDocument();
-    expect(within(confirmationRow).getByRole("cell", { name: "4.5" })).toBeInTheDocument();
-    expect(screen.getAllByRole("row")).toHaveLength(hasSecond ? 4 : 3);
+    expect(within(confirmationRow).getByText("20/11/2026")).toBeInTheDocument();
+    expect(within(confirmationRow).getByText("4.5")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(hasSecond ? 3 : 2);
     if (hasSecond) expect(within(finalRow()).queryByText("20/11/2026")).not.toBeInTheDocument();
   });
 
@@ -204,4 +238,27 @@ describe("OrderPaymentsCard confirmation on final balance", () => {
     expect(vi.mocked(props.onCreate).mock.calls[0][0]).not.toHaveProperty("requiredBy");
     expect(vi.mocked(props.onCreate).mock.calls[0][0]).not.toHaveProperty("artistHours");
   });
+});
+
+it("resizes the payment editor and restores focus to its trigger after cancelling", async () => {
+  renderCard({ payments: [payment("final_balance", 900)] });
+  const row = finalRow();
+  const trigger = within(row).getByRole("button", { name: "Edit final balance payment" });
+  const frames = mockHeightFrames(row, () =>
+    within(row).queryByRole("form", { name: "Edit final balance payment" }) ? 240 : 0,
+  );
+  fireEvent.click(trigger);
+  expect(screen.getByRole("spinbutton", { name: "Edit amount paid" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(frames()).toEqual([["0px", "240px"], ["240px", "0px"]]);
+});
+
+it("associates editing errors with the submitted form", () => {
+  renderCard({ payments: [payment("final_balance", 900)], outstanding: 0 });
+  editFinalBalance();
+  const editor = screen.getByRole("form", { name: "Edit final balance payment" });
+  fireEvent.submit(editor);
+  expect(within(editor).getByRole("alert")).toHaveTextContent(/Required by date is required/);
+  expect(within(screen.getByRole("form", { name: "Add payment" })).queryByRole("alert")).not.toBeInTheDocument();
 });
