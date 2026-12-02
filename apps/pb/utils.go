@@ -188,14 +188,7 @@ type invoicePayload struct {
 	Paperweight      *paperweightPayload `json:"paperweight"`
 	PaperWeightOrder *paperweightPayload `json:"paperWeightOrder"`
 
-	Totals struct {
-		SubTotal   float64 `json:"subTotal"`
-		VatRate    float64 `json:"vatRate"`
-		VatTotal   float64 `json:"vatTotal"`
-		GrandTotal float64 `json:"grandTotal"`
-		PaidTotal  float64 `json:"paidTotal"`
-		BalanceDue float64 `json:"balanceDue"`
-	} `json:"totals"`
+	paidPence int64
 }
 
 type paperweightPayload struct {
@@ -218,6 +211,7 @@ type invoiceRow struct {
 	Description string
 	Amount      string
 	IsSubItem   bool
+	amountPence int64
 }
 
 type invoiceViewModel struct {
@@ -236,10 +230,6 @@ type invoiceViewModel struct {
 	GrandTotal      string
 	Credits         string
 	BalanceDue      string
-}
-
-func formatMoney(value float64) string {
-	return fmt.Sprintf("£%.2f", value)
 }
 
 func formatDate(value string) string {
@@ -291,6 +281,16 @@ func formatInvoiceFrameSize(recommendedSize, measuredSize, size string) string {
 func buildInvoiceRows(payload invoicePayload) []invoiceRow {
 	rows := []invoiceRow{}
 	itemIndex := 1
+	addRow := func(label, description string, amount float64, isSubItem bool) {
+		pence := poundsToPence(amount)
+		rows = append(rows, invoiceRow{
+			ItemLabel:   label,
+			Description: description,
+			Amount:      formatPence(pence),
+			IsSubItem:   isSubItem,
+			amountPence: pence,
+		})
+	}
 
 	for _, frame := range payload.Frames {
 		basePrice := 0.0
@@ -325,11 +325,7 @@ func buildInvoiceRows(payload invoicePayload) []invoiceRow {
 		if len(descriptionParts) == 0 {
 			descriptionParts = append(descriptionParts, "Frame")
 		}
-		rows = append(rows, invoiceRow{
-			ItemLabel:   fmt.Sprintf("Item %d", itemIndex),
-			Description: strings.Join(descriptionParts, ", "),
-			Amount:      formatMoney(basePrice),
-		})
+		addRow(fmt.Sprintf("Item %d", itemIndex), strings.Join(descriptionParts, ", "), basePrice, false)
 
 		if frame.Extras != nil {
 			mountColour := strings.TrimSpace(frame.MountColour)
@@ -339,22 +335,12 @@ func buildInvoiceRows(payload invoicePayload) []invoiceRow {
 				if mountColour != "" {
 					mountLabel = fmt.Sprintf("Additional Mount - %s", mountColour)
 				}
-				rows = append(rows, invoiceRow{
-					ItemLabel:   "",
-					Description: mountLabel,
-					Amount:      formatMoney(*frame.Extras.MountPrice.Float64()),
-					IsSubItem:   true,
-				})
+				addRow("", mountLabel, *frame.Extras.MountPrice.Float64(), true)
 			}
 
 			if strings.EqualFold(strings.TrimSpace(frame.GlassType), "clearview uv glass") {
 				if frame.Extras.GlassPrice.Float64() != nil && *frame.Extras.GlassPrice.Float64() > 0 {
-					rows = append(rows, invoiceRow{
-						ItemLabel:   "",
-						Description: "Glass - Clearview uv glass",
-						Amount:      formatMoney(*frame.Extras.GlassPrice.Float64()),
-						IsSubItem:   true,
-					})
+					addRow("", "Glass - Clearview uv glass", *frame.Extras.GlassPrice.Float64(), true)
 				}
 			}
 
@@ -364,12 +350,7 @@ func buildInvoiceRows(payload invoicePayload) []invoiceRow {
 				if engravingText != "" {
 					desc = fmt.Sprintf("Glass engraving - \"%s\"", engravingText)
 				}
-				rows = append(rows, invoiceRow{
-					ItemLabel:   "",
-					Description: desc,
-					Amount:      formatMoney(*frame.Extras.GlassEngravingPrice.Float64()),
-					IsSubItem:   true,
-				})
+				addRow("", desc, *frame.Extras.GlassEngravingPrice.Float64(), true)
 			}
 		}
 
@@ -384,11 +365,7 @@ func buildInvoiceRows(payload invoicePayload) []invoiceRow {
 		}
 		total := *pw.Price.Float64()
 
-		rows = append(rows, invoiceRow{
-			ItemLabel:   fmt.Sprintf("Item %d", itemIndex),
-			Description: fmt.Sprintf("Paperweight - Quantity %.0f", qty),
-			Amount:      formatMoney(total),
-		})
+		addRow(fmt.Sprintf("Item %d", itemIndex), fmt.Sprintf("Paperweight - Quantity %.0f", qty), total, false)
 		itemIndex += 1
 	}
 
@@ -405,11 +382,7 @@ func buildInvoiceRows(payload invoicePayload) []invoiceRow {
 				value = *amount
 			}
 
-			rows = append(rows, invoiceRow{
-				ItemLabel:   "Other",
-				Description: description,
-				Amount:      formatMoney(value),
-			})
+			addRow("Other", description, value, false)
 		}
 
 		pushOtherRow(
@@ -517,14 +490,11 @@ func buildInvoiceNotes(payload invoicePayload) string {
 }
 
 func buildInvoiceViewModel(payload invoicePayload, logoDataURI string, footerDataURI string, showFooter bool) invoiceViewModel {
-	paidTotal := payload.Totals.PaidTotal
-	if paidTotal < 0 {
-		paidTotal = 0
-	}
-	balanceDue := payload.Totals.GrandTotal - paidTotal
-	if balanceDue < 0 {
-		balanceDue = 0
-	}
+	rows := buildInvoiceRows(payload)
+	grandTotal := invoiceRowsTotalPence(rows)
+	vatTotal := invoiceVATPence(grandTotal)
+	paidTotal := max(0, payload.paidPence)
+	balanceDue := max(0, grandTotal-paidTotal)
 
 	displayName := payload.Customer.DisplayName
 	if displayName == "" {
@@ -571,13 +541,13 @@ func buildInvoiceViewModel(payload invoicePayload, logoDataURI string, footerDat
 		LogoDataURI:     strings.TrimSpace(logoDataURI),
 		FooterDataURI:   strings.TrimSpace(footerDataURI),
 		ShowFooter:      showFooter,
-		Rows:            buildInvoiceRows(payload),
+		Rows:            rows,
 		Notes:           buildInvoiceNotes(payload),
-		SubTotal:        formatMoney(payload.Totals.SubTotal),
-		VatTotal:        formatMoney(payload.Totals.VatTotal),
-		GrandTotal:      formatMoney(payload.Totals.GrandTotal),
-		Credits:         formatMoney(paidTotal),
-		BalanceDue:      formatMoney(balanceDue),
+		SubTotal:        formatPence(grandTotal - vatTotal),
+		VatTotal:        formatPence(vatTotal),
+		GrandTotal:      formatPence(grandTotal),
+		Credits:         formatPence(paidTotal),
+		BalanceDue:      formatPence(balanceDue),
 	}
 }
 

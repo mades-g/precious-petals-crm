@@ -193,7 +193,7 @@ func registerSmsRoutes(se *core.ServeEvent, app *pocketbase.PocketBase) {
 			"sentAt":   sentAt,
 			"provider": "webex_interact",
 		})
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users", core.CollectionNameSuperusers))
 }
 
 func isAllowedSmsType(value string) bool {

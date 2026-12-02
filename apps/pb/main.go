@@ -76,7 +76,9 @@ func main() {
 			}
 
 			// Always register the rest.
+			registerOrderStatusHistory(se.App)
 			registerInvoiceRoutes(se, app, invoicePreviewTemplatePath, invoiceLogoDataURI, footerDataURI)
+			registerOrderPaymentRoutes(se)
 			registerExportRoutes(se, app)
 			registerSmsRoutes(se, app)
 			registerAdminRoutes(se, app)

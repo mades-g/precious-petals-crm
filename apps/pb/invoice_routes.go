@@ -17,13 +17,9 @@ func registerInvoiceRoutes(
 	footerDataURI string,
 ) {
 	se.Router.POST("/api/invoice/preview", func(e *core.RequestEvent) error {
-		var payload invoicePayload
-		if err := bindPayload(e, &payload); err != nil {
-			return e.JSON(http.StatusBadRequest, map[string]any{
-				"ok":      false,
-				"error":   "Invalid payload.",
-				"details": err.Error(),
-			})
+		payload, err := invoiceFromRequest(e)
+		if err != nil {
+			return err
 		}
 
 		view := buildInvoiceViewModel(payload, logoDataURI, footerDataURI, true)
@@ -41,16 +37,12 @@ func registerInvoiceRoutes(
 		}
 
 		return e.HTML(http.StatusOK, html)
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users", "_superusers"))
 
 	se.Router.POST("/api/invoice/pdf", func(e *core.RequestEvent) error {
-		var payload invoicePayload
-		if err := bindPayload(e, &payload); err != nil {
-			return e.JSON(http.StatusBadRequest, map[string]any{
-				"ok":      false,
-				"error":   "Invalid payload.",
-				"details": err.Error(),
-			})
+		payload, err := invoiceFromRequest(e)
+		if err != nil {
+			return err
 		}
 
 		view := buildInvoiceViewModel(payload, logoDataURI, footerDataURI, false)
@@ -81,5 +73,5 @@ func registerInvoiceRoutes(
 		e.Response.WriteHeader(http.StatusOK)
 		_, _ = e.Response.Write(pdfBytes)
 		return nil
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users", "_superusers"))
 }
