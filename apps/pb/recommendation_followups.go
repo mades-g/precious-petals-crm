@@ -334,7 +334,7 @@ func fetchSuccessfulRecommendationEmailLogs(app *pocketbase.PocketBase, orderID 
 	})
 }
 
-func fetchOrderedFrameRecordsForOrder(app *pocketbase.PocketBase, order *core.Record) ([]*core.Record, error) {
+func fetchOrderedFrameRecordsForOrder(app core.App, order *core.Record) ([]*core.Record, error) {
 	frameIDs := order.GetStringSlice("frameOrderId")
 	uniqueIDs := uniqueNonEmptyStrings(frameIDs)
 	if len(uniqueIDs) == 0 {
@@ -367,7 +367,7 @@ func fetchOrderedFrameRecordsForOrder(app *pocketbase.PocketBase, order *core.Re
 	return ordered, nil
 }
 
-func fetchPaperweightRecordForOrder(app *pocketbase.PocketBase, order *core.Record) (*core.Record, error) {
+func fetchPaperweightRecordForOrder(app core.App, order *core.Record) (*core.Record, error) {
 	paperweightID := strings.TrimSpace(order.GetString("paperweightOrderId"))
 	if paperweightID == "" {
 		return nil, nil
@@ -406,6 +406,26 @@ func buildRecommendationPayloadFromRecords(order, customer *core.Record, frames 
 		return invoicePayload{}, errors.New("missing customer record")
 	}
 
+	rawPayload := buildOrderProductPayload(frames, paperweight)
+	rawPayload["customer"] = map[string]any{
+		"id":          customer.Id,
+		"title":       strings.TrimSpace(customer.GetString("title")),
+		"firstName":   strings.TrimSpace(customer.GetString("firstName")),
+		"surname":     strings.TrimSpace(customer.GetString("surname")),
+		"email":       strings.TrimSpace(customer.GetString("email")),
+		"displayName": buildCustomerDisplayNameFromRecords(customer),
+	}
+	rawPayload["order"] = map[string]any{
+		"orderId":      order.Id,
+		"orderNo":      order.GetInt("orderNo"),
+		"created":      strings.TrimSpace(order.GetString("created")),
+		"occasionDate": strings.TrimSpace(order.GetString("occasionDate")),
+		"requiredBy":   strings.TrimSpace(order.GetString("requiredBy")),
+	}
+	return decodeOrderDocumentPayload(rawPayload)
+}
+
+func buildOrderProductPayload(frames []*core.Record, paperweight *core.Record) map[string]any {
 	framePayloads := make([]map[string]any, 0, len(frames))
 	for _, frame := range frames {
 		if frame == nil {
@@ -435,32 +455,17 @@ func buildRecommendationPayloadFromRecords(order, customer *core.Record, frames 
 		})
 	}
 
-	rawPayload := map[string]any{
-		"customer": map[string]any{
-			"id":          customer.Id,
-			"title":       strings.TrimSpace(customer.GetString("title")),
-			"firstName":   strings.TrimSpace(customer.GetString("firstName")),
-			"surname":     strings.TrimSpace(customer.GetString("surname")),
-			"email":       strings.TrimSpace(customer.GetString("email")),
-			"displayName": buildCustomerDisplayNameFromRecords(customer),
-		},
-		"order": map[string]any{
-			"orderId":      order.Id,
-			"orderNo":      order.GetInt("orderNo"),
-			"created":      strings.TrimSpace(order.GetString("created")),
-			"occasionDate": strings.TrimSpace(order.GetString("occasionDate")),
-			"requiredBy":   strings.TrimSpace(order.GetString("requiredBy")),
-		},
-		"frames": framePayloads,
-	}
-
+	rawPayload := map[string]any{"frames": framePayloads}
 	if paperweight != nil {
 		rawPayload["paperweight"] = map[string]any{
 			"quantity": paperweight.GetFloat("quantity"),
 			"price":    paperweight.GetFloat("price"),
 		}
 	}
+	return rawPayload
+}
 
+func decodeOrderDocumentPayload(rawPayload map[string]any) (invoicePayload, error) {
 	data, err := json.Marshal(rawPayload)
 	if err != nil {
 		return invoicePayload{}, err

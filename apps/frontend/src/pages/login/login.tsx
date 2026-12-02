@@ -1,18 +1,10 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { EyeClosedIcon, EyeOpenIcon } from "@radix-ui/react-icons";
-import {
-  Box,
-  Button,
-  Card,
-  Flex,
-  Heading,
-  IconButton,
-  Text,
-  TextField,
-} from "@radix-ui/themes";
 import { useMutation } from "@tanstack/react-query";
 
 import { login } from "@/services/pb/client";
+
+import styles from "./login.module.css";
 
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
 
@@ -21,84 +13,86 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const { mutateAsync, isPending } = useMutation({
+  const { mutate, isPending, isError } = useMutation({
     mutationFn: ({ email, password }: { email: string; password: string }) =>
       login(email, password),
-    mutationKey: ["login"],
+    gcTime: 0,
   });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await mutateAsync({ email: normalizeEmail(email), password });
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isPending) return;
+
+    setShowPassword(false);
+    mutate({ email: normalizeEmail(email), password });
   };
 
   return (
-    <Card size="3" m="auto" style={{ width: 360 }} data-testid="sign-in-card">
-      <form onSubmit={handleSubmit}>
-        <Flex direction="column" gap="4">
-          <Heading size="5" weight="bold" data-testid="sign-in-heading">
-            Sign in
-          </Heading>
-          <Box>
-            <Text as="label" size="2" htmlFor="email" weight="medium">
-              Email
-            </Text>
-            <TextField.Root
-              id="email"
-              placeholder="Enter your email address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onBlur={() => setEmail((current) => normalizeEmail(current))}
-              disabled={isPending}
-              data-testid="email"
-            />
-          </Box>
-          <Box>
-            <Flex justify="between" align="center" mb="1">
-              <Text as="label" size="2" htmlFor="password" weight="medium">
-                Password
-              </Text>
-            </Flex>
-            <TextField.Root
-              id="password"
-              type={showPassword ? "text" : "password"}
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={isPending}
-              data-testid="password"
-            >
-              <TextField.Slot pr="3">
-                <IconButton
-                  size="2"
-                  variant="ghost"
+    <main className={styles.page} aria-labelledby="sign-in-heading">
+      <div className={styles.card}>
+        <div className={styles.photo} aria-hidden="true" />
+        <div className={styles.content}>
+          <div className={styles.wordmark}>
+            <span className={styles.brandMark} aria-hidden="true">✿</span>
+            Precious Petals
+          </div>
+          <div className={styles.intro}>
+            <h1 id="sign-in-heading">Sign in</h1>
+            <p>Use your studio account to manage orders.</p>
+          </div>
+          <form className={styles.form} onSubmit={handleSubmit}>
+            <div className={styles.field}>
+              <label htmlFor="email">Email</label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                onBlur={() => setEmail((current) => normalizeEmail(current))}
+                disabled={isPending}
+                required
+              />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="password">Password</label>
+              <div className={styles.passwordControl}>
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={isPending}
+                  required
+                />
+                <button
+                  className={styles.passwordToggle}
                   type="button"
                   onClick={() => setShowPassword((current) => !current)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  data-testid="toggle-password-visibility"
+                  disabled={isPending}
                 >
-                  {showPassword ? (
-                    <EyeClosedIcon height="16" width="16" />
-                  ) : (
-                    <EyeOpenIcon height="16" width="16" />
-                  )}
-                </IconButton>
-              </TextField.Slot>
-            </TextField.Root>
-          </Box>
-          <Flex justify="end" gap="3" mt="3">
-            <Button
-              type="submit"
-              loading={isPending}
-              disabled={isPending}
-              data-testid="sign-in-btn"
-            >
+                  {showPassword ? <EyeClosedIcon aria-hidden="true" /> : <EyeOpenIcon aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
+            {isError && (
+              <p className={styles.error} role="alert">
+                Couldn’t sign in. Check your email and password and try again.
+              </p>
+            )}
+            <button type="submit" className={styles.submit} disabled={isPending}>
               {isPending ? "Signing in..." : "Sign in"}
-            </Button>
-          </Flex>
-        </Flex>
-      </form>
-    </Card>
+            </button>
+          </form>
+        </div>
+      </div>
+    </main>
   );
 };
 

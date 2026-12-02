@@ -1,19 +1,12 @@
-import type { FC } from "react";
-import { FormControl, FormField, FormLabel } from "@radix-ui/react-form";
-import {
-  Box,
-  TextField,
-  Text,
-  Flex,
-  Select,
-  Checkbox,
-  Button,
-  Popover,
-} from "@radix-ui/themes";
-import { useFormContext, Controller } from "react-hook-form";
+import { useId, useState, type ReactNode } from "react";
+import { CalendarIcon } from "@radix-ui/react-icons";
+import { Button, Checkbox, Popover, Select, TextField } from "@radix-ui/themes";
+import { Controller, useFormContext } from "react-hook-form";
 import { DayPicker } from "react-day-picker";
 import { enGB } from "react-day-picker/locale";
+import "react-day-picker/style.css";
 
+import HeightTransition from "@/components/height-transition/height-transition";
 import {
   CUSTOMERS_HOW_RECOMMENDED_OPTIONS,
   CUSTOMERS_TITLE_OPTIONS,
@@ -21,523 +14,327 @@ import {
 import { formatDate, parseDateOnly, toDateOnlyValue } from "@/utils";
 
 import type { CreateOrderFormValues } from "../create-new-customer-form/create-new-customer-form";
-import formStyles from "../../form.module.css";
+import dialogStyles from "../create-new-order-modal/order-form-dialog.module.css";
+import styles from "./customer-data.module.css";
 
 type CustomerDataProps = {
   nextOrderNo?: number;
 };
 
-const CustomerData: FC<CustomerDataProps> = ({ nextOrderNo }) => {
-  const {
-    register,
-    control,
-    watch,
-    formState: { errors },
-  } = useFormContext<CreateOrderFormValues>();
+type FieldControlProps = {
+  id: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
+};
 
-  const deliverySameAsBilling = watch("deliverySameAsBilling");
+type FieldProps = {
+  label: string;
+  required?: boolean;
+  optional?: boolean;
+  error?: string;
+  children: (props: FieldControlProps) => ReactNode;
+};
+
+function Field({ label, required, optional, error, children }: FieldProps) {
+  const id = useId();
+  const descriptionId = `${id}-error`;
 
   return (
-    <Flex gap="3" direction="column">
-      {!nextOrderNo && (
-        <Flex>
-          <Box maxWidth="100px">
-            <FormField name="orderNo" className={formStyles.field}>
-              <FormLabel className={formStyles.label} asChild>
-                <Text>
-                  <Text color="red">*</Text> Order No
-                </Text>
-              </FormLabel>
-              <FormControl asChild>
+    <div className={styles.field}>
+      <label htmlFor={id} className={styles.label}>
+        {label}
+        {required && <span className={styles.required} aria-hidden="true"> *</span>}
+        {optional && <span className={styles.optional}> (optional)</span>}
+      </label>
+      {children({
+        id,
+        "aria-describedby": error ? descriptionId : undefined,
+        "aria-invalid": error ? true : undefined,
+      })}
+      {error && <p id={descriptionId} className={styles.error} role="alert">{error}</p>}
+    </div>
+  );
+}
+
+type AddressKind = "billing" | "delivery";
+
+function AddressFields({ kind }: { kind: AddressKind }) {
+  const { register, getValues, formState: { errors } } = useFormContext<CreateOrderFormValues>();
+  const addressLine1 = `${kind}AddressLine1` as const;
+  const addressLine2 = `${kind}AddressLine2` as const;
+  const town = `${kind}Town` as const;
+  const county = `${kind}County` as const;
+  const postcode = `${kind}Postcode` as const;
+  const validation = (fieldLabel: string) => {
+    if (kind === "billing") return { required: `Billing ${fieldLabel} is required` };
+    return {
+      validate: (value: string | undefined) =>
+        getValues("deliverySameAsBilling") ||
+        Boolean(value?.trim()) ||
+        `Delivery ${fieldLabel} is required`,
+    };
+  };
+  const autocomplete = kind === "delivery" ? "shipping" : "billing";
+
+  return (
+    <div className={styles.addressGrid}>
+      <div className={styles.addressLine}>
+        <Field label="Address line 1" required error={errors[addressLine1]?.message}>
+          {(props) => (
+            <TextField.Root
+              {...props}
+              autoComplete={`${autocomplete} address-line1`}
+              aria-required="true"
+              {...register(addressLine1, validation("address line 1"))}
+            />
+          )}
+        </Field>
+      </div>
+      <div className={styles.addressLine}>
+        <Field label="Address line 2" optional>
+          {(props) => (
+            <TextField.Root {...props} autoComplete={`${autocomplete} address-line2`} {...register(addressLine2)} />
+          )}
+        </Field>
+      </div>
+      <div className={styles.locality}>
+        <Field label="Town" required error={errors[town]?.message}>
+          {(props) => (
+            <TextField.Root
+              {...props}
+              autoComplete={`${autocomplete} address-level2`}
+              aria-required="true"
+              {...register(town, validation("town"))}
+            />
+          )}
+        </Field>
+      </div>
+      <div className={styles.locality}>
+        <Field label="County" optional>
+          {(props) => (
+            <TextField.Root {...props} autoComplete={`${autocomplete} address-level1`} {...register(county)} />
+          )}
+        </Field>
+      </div>
+      <div className={styles.locality}>
+        <Field label="Postcode" required error={errors[postcode]?.message}>
+          {(props) => (
+            <TextField.Root
+              {...props}
+              autoComplete={`${autocomplete} postal-code`}
+              aria-required="true"
+              {...register(postcode, validation("postcode"))}
+            />
+          )}
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+export default function CustomerData({ nextOrderNo }: CustomerDataProps) {
+  const { register, control, watch, formState: { errors } } = useFormContext<CreateOrderFormValues>();
+  const deliverySameAsBilling = watch("deliverySameAsBilling");
+  const sameAddressId = useId();
+  const [calendarOpen, setCalendarOpen] = useState(false);
+
+  return (
+    <div className={styles.customerData}>
+      <fieldset className={styles.group}>
+        <legend>Contact</legend>
+        <div className={styles.detailsGrid}>
+          <Controller
+            name="title"
+            control={control}
+            render={({ field }) => (
+              <div className={styles.titleGroup}>
+                <Field label="Title" optional>
+                  {(props) => (
+                    <Select.Root
+                      value={CUSTOMERS_TITLE_OPTIONS.find((title) => title === field.value) ?? ""}
+                      onValueChange={field.onChange}
+                    >
+                      <Select.Trigger {...props} placeholder="Choose" />
+                      <Select.Content>
+                        {CUSTOMERS_TITLE_OPTIONS.map((title) => (
+                          <Select.Item key={title} value={title}>{title}</Select.Item>
+                        ))}
+                      </Select.Content>
+                    </Select.Root>
+                  )}
+                </Field>
+                <Field label="Custom title" optional error={errors.title?.message}>
+                  {(props) => (
+                    <TextField.Root
+                      {...props}
+                      name={field.name}
+                      ref={field.ref}
+                      value={field.value ?? ""}
+                      onChange={(event) => field.onChange(event.target.value)}
+                      onBlur={field.onBlur}
+                    />
+                  )}
+                </Field>
+              </div>
+            )}
+          />
+          <Field label="First name" required error={errors.firstName?.message}>
+            {(props) => (
+              <TextField.Root
+                {...props}
+                autoComplete="given-name"
+                aria-required="true"
+                {...register("firstName", { required: "First name is required" })}
+              />
+            )}
+          </Field>
+          <Field label="Surname" required error={errors.surname?.message}>
+            {(props) => (
+              <TextField.Root
+                {...props}
+                autoComplete="family-name"
+                aria-required="true"
+                {...register("surname", { required: "Surname is required" })}
+              />
+            )}
+          </Field>
+          <Field label="Email" required error={errors.email?.message}>
+            {(props) => (
+              <TextField.Root
+                {...props}
+                type="email"
+                autoComplete="email"
+                aria-required="true"
+                {...register("email", {
+                  required: "Email is required",
+                  pattern: { value: /\S+@\S+\.\S+/, message: "Please enter a valid email" },
+                })}
+              />
+            )}
+          </Field>
+          <Field label="Telephone" required error={errors.telephone?.message}>
+            {(props) => (
+              <TextField.Root
+                {...props}
+                type="tel"
+                autoComplete="tel"
+                aria-required="true"
+                {...register("telephone", {
+                  required: "Telephone is required",
+                  pattern: { value: /^(?:0|\+44)(?:\d\s?){9,10}$/, message: "Please enter a valid UK number" },
+                })}
+              />
+            )}
+          </Field>
+          <Field label="How recommended" required error={errors.howRecommended?.message}>
+            {(props) => (
+              <Controller
+                name="howRecommended"
+                control={control}
+                rules={{ required: "Please select a source" }}
+                render={({ field }) => (
+                  <Select.Root value={field.value || ""} onValueChange={field.onChange}>
+                    <Select.Trigger {...props} ref={field.ref} aria-required="true" onBlur={field.onBlur} placeholder="Choose a source" />
+                    <Select.Content>
+                      {CUSTOMERS_HOW_RECOMMENDED_OPTIONS.map((option) => (
+                        <Select.Item key={option} value={option}>{option}</Select.Item>
+                      ))}
+                    </Select.Content>
+                  </Select.Root>
+                )}
+              />
+            )}
+          </Field>
+        </div>
+      </fieldset>
+
+      <fieldset className={styles.group}>
+        <legend>{nextOrderNo ? "Occasion" : "Order and occasion"}</legend>
+        <div className={styles.detailsGrid}>
+          {!nextOrderNo && (
+            <Field label="Order number" required error={errors.orderNo?.message}>
+              {(props) => (
                 <TextField.Root
+                  {...props}
                   type="number"
+                  inputMode="numeric"
+                  aria-required="true"
                   {...register("orderNo", {
                     required: "Order No is required",
                     min: { message: "Min 1", value: 1 },
                     valueAsNumber: true,
                   })}
                 />
-              </FormControl>
-              {errors.orderNo && (
-                <Text size="1" color="red">
-                  {errors.orderNo.message as string}
-                </Text>
               )}
-            </FormField>
-          </Box>
-        </Flex>
-      )}
-      <Flex gap="3">
-        <Box minWidth="70px">
-          <FormField name="title" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>Title</Text>
-            </FormLabel>
-            <FormControl asChild>
-              <Controller
-                name="title"
-                control={control}
-                render={({ field }) => (
-                  <Flex gap="2" align="center">
-                    <Select.Root
-                      value={
-                        CUSTOMERS_TITLE_OPTIONS.includes(field.value)
-                          ? field.value
-                          : ""
-                      }
-                      onValueChange={field.onChange}
-                    >
-                      <Select.Trigger placeholder="Pick" />
-                      <Select.Content>
-                        {CUSTOMERS_TITLE_OPTIONS.map((opt) => (
-                          <Select.Item key={opt} value={opt}>
-                            {opt}
-                          </Select.Item>
-                        ))}
-                      </Select.Content>
-                    </Select.Root>
-                    <TextField.Root
-                      value={field.value || ""}
-                      placeholder="Custom title"
-                      onChange={(event) => field.onChange(event.target.value)}
-                      onBlur={field.onBlur}
-                    />
-                  </Flex>
-                )}
-              />
-            </FormControl>
-            {errors.title && (
-              <Text size="1" color="red">
-                {errors.title.message as string}
-              </Text>
-            )}
-          </FormField>
-        </Box>
-        <Box flexGrow="1" minWidth="200px">
-          <FormField name="firstName" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>
-                <Text color="red">*</Text> First name
-              </Text>
-            </FormLabel>
-            <FormControl asChild>
-              <TextField.Root
-                placeholder="First name"
-                {...register("firstName", {
-                  required: "First name is required",
-                })}
-              />
-            </FormControl>
-            {errors.firstName && (
-              <Text size="1" color="red">
-                {errors.firstName.message as string}
-              </Text>
-            )}
-          </FormField>
-        </Box>
-        <Box flexGrow="1" minWidth="200px">
-          <FormField name="surname" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>
-                <Text color="red">*</Text> Surname
-              </Text>
-            </FormLabel>
-            <FormControl asChild>
-              <TextField.Root
-                placeholder="Surname"
-                {...register("surname", {
-                  required: "Surname is required",
-                })}
-              />
-            </FormControl>
-            {errors.surname && (
-              <Text size="1" color="red">
-                {errors.surname.message as string}
-              </Text>
-            )}
-          </FormField>
-        </Box>
-      </Flex>
-      <Flex gap="3">
-        <Box flexGrow="1" minWidth="220px">
-          <FormField name="email" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>
-                <Text color="red">*</Text> Email
-              </Text>
-            </FormLabel>
-            <FormControl asChild>
-              <TextField.Root
-                type="email"
-                {...register("email", {
-                  required: "Email is required",
-                  pattern: {
-                    value: /\S+@\S+\.\S+/,
-                    message: "Please enter a valid email",
-                  },
-                })}
-              />
-            </FormControl>
-            {errors.email && (
-              <Text size="1" color="red">
-                {errors.email.message as string}
-              </Text>
-            )}
-          </FormField>
-        </Box>
-        <Box flexGrow="1" minWidth="180px">
-          <FormField name="telephone" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>
-                <Text color="red">*</Text> Telephone
-              </Text>
-            </FormLabel>
-            <FormControl asChild>
-              <TextField.Root
-                {...register("telephone", {
-                  required: "Telephone is required",
-                  pattern: {
-                    value: /^(?:0|\+44)(?:\d\s?){9,10}$/,
-                    message: "Please enter a valid UK number",
-                  },
-                })}
-              />
-            </FormControl>
-            {errors.telephone && (
-              <Text size="1" color="red">
-                {errors.telephone.message as string}
-              </Text>
-            )}
-          </FormField>
-        </Box>
-        <Box flexGrow="1" minWidth="220px">
-          <FormField name="howRecommended" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>
-                <Text color="red">*</Text> How recommended
-              </Text>
-            </FormLabel>
-            <FormControl asChild>
-              <Controller
-                name="howRecommended"
-                control={control}
-                rules={{ required: "Please select a source" }}
-                render={({ field }) => (
-                  <Select.Root
-                    value={field.value || ""}
-                    onValueChange={field.onChange}
-                  >
-                    <Select.Trigger placeholder="Select source" />
-                    <Select.Content>
-                      {CUSTOMERS_HOW_RECOMMENDED_OPTIONS.map((opt) => (
-                        <Select.Item key={opt} value={opt}>
-                          {opt}
-                        </Select.Item>
-                      ))}
-                    </Select.Content>
-                  </Select.Root>
-                )}
-              />
-            </FormControl>
-            {errors.howRecommended && (
-              <Text size="1" color="red">
-                {errors.howRecommended.message as string}
-              </Text>
-            )}
-          </FormField>
-        </Box>
-      </Flex>
-      <Flex direction="column" gap="2" mt="2">
-        <Text weight="bold">Billing address</Text>
-        <Flex gap="3">
-          <Box flexGrow="1" minWidth="260px">
-            <FormField name="billingAddressLine1" className={formStyles.field}>
-              <FormLabel className={formStyles.label} asChild>
-                <Text>
-                  <Text color="red">*</Text> Address line 1
-                </Text>
-              </FormLabel>
-              <FormControl asChild>
-                <TextField.Root
-                  placeholder="Address line 1"
-                  {...register("billingAddressLine1", {
-                    required: "Billing address line 1 is required",
-                  })}
-                />
-              </FormControl>
-              {errors.billingAddressLine1 && (
-                <Text size="1" color="red">
-                  {errors.billingAddressLine1.message as string}
-                </Text>
-              )}
-            </FormField>
-          </Box>
-          <Box flexGrow="1" minWidth="260px">
-            <FormField name="billingAddressLine2" className={formStyles.field}>
-              <FormLabel className={formStyles.label} asChild>
-                <Text>Address line 2</Text>
-              </FormLabel>
-              <FormControl asChild>
-                <TextField.Root
-                  placeholder="Address line 2 (optional)"
-                  {...register("billingAddressLine2")}
-                />
-              </FormControl>
-            </FormField>
-          </Box>
-        </Flex>
-        <Flex gap="3">
-          <Box flexGrow="1" minWidth="200px">
-            <FormField name="billingTown" className={formStyles.field}>
-              <FormLabel className={formStyles.label} asChild>
-                <Text>
-                  <Text color="red">*</Text> Town
-                </Text>
-              </FormLabel>
-              <FormControl asChild>
-                <TextField.Root
-                  placeholder="Town"
-                  {...register("billingTown", {
-                    required: "Billing town is required",
-                  })}
-                />
-              </FormControl>
-              {errors.billingTown && (
-                <Text size="1" color="red">
-                  {errors.billingTown.message as string}
-                </Text>
-              )}
-            </FormField>
-          </Box>
-          <Box flexGrow="1" minWidth="200px">
-            <FormField name="billingCounty" className={formStyles.field}>
-              <FormLabel className={formStyles.label} asChild>
-                <Text>County</Text>
-              </FormLabel>
-              <FormControl asChild>
-                <TextField.Root
-                  placeholder="County (optional)"
-                  {...register("billingCounty")}
-                />
-              </FormControl>
-            </FormField>
-          </Box>
-          <Box flexGrow="1" minWidth="160px">
-            <FormField name="billingPostcode" className={formStyles.field}>
-              <FormLabel className={formStyles.label} asChild>
-                <Text>
-                  <Text color="red">*</Text> Postcode
-                </Text>
-              </FormLabel>
-              <FormControl asChild>
-                <TextField.Root
-                  placeholder="Postcode"
-                  {...register("billingPostcode", {
-                    required: "Billing postcode is required",
-                  })}
-                />
-              </FormControl>
-              {errors.billingPostcode && (
-                <Text size="1" color="red">
-                  {errors.billingPostcode.message as string}
-                </Text>
-              )}
-            </FormField>
-          </Box>
-        </Flex>
-      </Flex>
-      <Flex direction="column" gap="2" mt="3">
-        <Flex align="center" justify="between">
-          <Text weight="bold">Delivery address</Text>
-          <Flex align="center" gap="2">
-            <Controller
-              name="deliverySameAsBilling"
-              control={control}
-              render={({ field }) => (
-                <Flex align="center" gap="2">
-                  <Checkbox
-                    checked={!!field.value}
-                    onCheckedChange={(checked) => field.onChange(!!checked)}
-                  />
-                  <Text size="1">Same as billing address</Text>
-                </Flex>
-              )}
-            />
-          </Flex>
-        </Flex>
-        {deliverySameAsBilling ? (
-          <Text size="2" color="gray">
-            Delivery will be sent to the billing address above.
-          </Text>
-        ) : (
-          <>
-            <Flex gap="3">
-              <Box flexGrow="1" minWidth="260px">
-                <FormField
-                  name="deliveryAddressLine1"
-                  className={formStyles.field}
-                >
-                  <FormLabel className={formStyles.label} asChild>
-                    <Text>
-                      <Text color="red">*</Text> Address line 1
-                    </Text>
-                  </FormLabel>
-                  <FormControl asChild>
-                    <TextField.Root
-                      placeholder="Address line 1"
-                      {...register("deliveryAddressLine1", {
-                        validate: (value) =>
-                          deliverySameAsBilling ||
-                          (value ?? "").trim().length > 0 ||
-                          "Delivery address line 1 is required",
-                      })}
-                    />
-                  </FormControl>
-                  {errors.deliveryAddressLine1 && (
-                    <Text size="1" color="red">
-                      {errors.deliveryAddressLine1.message as string}
-                    </Text>
-                  )}
-                </FormField>
-              </Box>
-              <Box flexGrow="1" minWidth="260px">
-                <FormField
-                  name="deliveryAddressLine2"
-                  className={formStyles.field}
-                >
-                  <FormLabel className={formStyles.label} asChild>
-                    <Text>Address line 2</Text>
-                  </FormLabel>
-                  <FormControl asChild>
-                    <TextField.Root
-                      placeholder="Address line 2 (optional)"
-                      {...register("deliveryAddressLine2")}
-                    />
-                  </FormControl>
-                </FormField>
-              </Box>
-            </Flex>
-            <Flex gap="3">
-              <Box flexGrow="1" minWidth="200px">
-                <FormField name="deliveryTown" className={formStyles.field}>
-                  <FormLabel className={formStyles.label} asChild>
-                    <Text>
-                      <Text color="red">*</Text> Town
-                    </Text>
-                  </FormLabel>
-                  <FormControl asChild>
-                    <TextField.Root
-                      placeholder="Town"
-                      {...register("deliveryTown", {
-                        validate: (value) =>
-                          deliverySameAsBilling ||
-                          (value ?? "").trim().length > 0 ||
-                          "Delivery town is required",
-                      })}
-                    />
-                  </FormControl>
-                  {errors.deliveryTown && (
-                    <Text size="1" color="red">
-                      {errors.deliveryTown.message as string}
-                    </Text>
-                  )}
-                </FormField>
-              </Box>
-              <Box flexGrow="1" minWidth="200px">
-                <FormField name="deliveryCounty" className={formStyles.field}>
-                  <FormLabel className={formStyles.label} asChild>
-                    <Text>County</Text>
-                  </FormLabel>
-                  <FormControl asChild>
-                    <TextField.Root
-                      placeholder="County (optional)"
-                      {...register("deliveryCounty")}
-                    />
-                  </FormControl>
-                </FormField>
-              </Box>
-              <Box flexGrow="1" minWidth="160px">
-                <FormField name="deliveryPostcode" className={formStyles.field}>
-                  <FormLabel className={formStyles.label} asChild>
-                    <Text>
-                      <Text color="red">*</Text> Postcode
-                    </Text>
-                  </FormLabel>
-                  <FormControl asChild>
-                    <TextField.Root
-                      placeholder="Postcode"
-                      {...register("deliveryPostcode", {
-                        validate: (value) =>
-                          deliverySameAsBilling ||
-                          (value ?? "").trim().length > 0 ||
-                          "Delivery postcode is required",
-                      })}
-                    />
-                  </FormControl>
-                  {errors.deliveryPostcode && (
-                    <Text size="1" color="red">
-                      {errors.deliveryPostcode.message as string}
-                    </Text>
-                  )}
-                </FormField>
-              </Box>
-            </Flex>
-          </>
-        )}
-      </Flex>
-      <Flex gap="3" mt="2">
-        <Box>
-          <FormField name="occasionDate" className={formStyles.field}>
-            <FormLabel className={formStyles.label} asChild>
-              <Text>
-                <Text color="red">*</Text> Occasion date
-              </Text>
-            </FormLabel>
-            <FormControl asChild>
+            </Field>
+          )}
+          <Field label="Occasion date" required error={errors.occasionDate?.message}>
+            {(props) => (
               <Controller
                 name="occasionDate"
                 control={control}
                 rules={{ required: "Occasion date is required" }}
-                render={({ field }) => (
-                  <Popover.Root>
-                    <Popover.Trigger>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="2"
-                        style={{ width: "100%" }}
-                      >
-                        {field.value ? formatDate(field.value) : "Pick date"}
-                      </Button>
-                    </Popover.Trigger>
-                    <Popover.Content>
-                      <DayPicker
-                        locale={enGB}
-                        mode="single"
-                        selected={
-                          field.value ? parseDateOnly(field.value) : undefined
-                        }
-                        onSelect={(date) => {
-                          const iso = date ? toDateOnlyValue(date) : "";
-                          field.onChange(iso);
-                        }}
-                      />
-                    </Popover.Content>
-                    <input type="hidden" {...field} />
-                  </Popover.Root>
-                )}
+                render={({ field }) => {
+                  const selected = field.value ? parseDateOnly(field.value) : undefined;
+                  return (
+                    <Popover.Root open={calendarOpen} onOpenChange={setCalendarOpen}>
+                      <Popover.Trigger>
+                        <Button {...props} ref={field.ref} type="button" variant="outline" className={styles.dateTrigger}>
+                          <CalendarIcon aria-hidden="true" />
+                          {field.value ? formatDate(field.value) : "Choose a date"}
+                        </Button>
+                      </Popover.Trigger>
+                      <Popover.Content className={styles.calendar} collisionPadding={8}>
+                        <DayPicker
+                          locale={enGB}
+                          mode="single"
+                          defaultMonth={selected}
+                          selected={selected}
+                          onSelect={(date) => {
+                            field.onChange(date ? toDateOnlyValue(date) : "");
+                            setCalendarOpen(false);
+                          }}
+                        />
+                      </Popover.Content>
+                    </Popover.Root>
+                  );
+                }}
               />
-            </FormControl>
-            {errors.occasionDate && (
-              <Text size="1" color="red">
-                {errors.occasionDate.message as string}
-              </Text>
             )}
-          </FormField>
-        </Box>
-      </Flex>
-    </Flex>
-  );
-};
+          </Field>
+        </div>
+      </fieldset>
 
-export default CustomerData;
+      <fieldset className={styles.group}>
+        <legend>Billing address</legend>
+        <AddressFields kind="billing" />
+      </fieldset>
+
+      <fieldset className={styles.group}>
+        <legend>Delivery address</legend>
+        <Controller
+          name="deliverySameAsBilling"
+          control={control}
+          render={({ field }) => (
+            <div className={styles.checkbox}>
+              <Checkbox
+                id={sameAddressId}
+                ref={field.ref}
+                checked={Boolean(field.value)}
+                onCheckedChange={(checked) => field.onChange(checked === true)}
+              />
+              <label htmlFor={sameAddressId}>Same as billing address</label>
+            </div>
+          )}
+        />
+        <HeightTransition
+          layoutKey={deliverySameAsBilling ? "same" : "separate"}
+          className={dialogStyles.heightTransition}
+          contentClassName={styles.deliveryAddress}
+        >
+          {!deliverySameAsBilling && <AddressFields kind="delivery" />}
+        </HeightTransition>
+      </fieldset>
+    </div>
+  );
+}

@@ -1,0 +1,170 @@
+.stage,
+.sections {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.entry,
+.empty {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(12px, 2.5vw, 20px);
+  border: 1px solid #e5e5dd;
+  border-radius: 12px;
+  background: #fffefa;
+}
+
+.empty {
+  background: #faf9f3;
+}
+
+.empty p {
+  color: #596457;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.header {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.header h3,
+.group h4 {
+  color: #25332a;
+  font-weight: 650;
+}
+
+.header h3 {
+  font-size: 16px;
+}
+
+.group h4 {
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+
+.group {
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid #eae9e1;
+}
+
+.grid,
+.dimensions {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dimensions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dimensionGroup {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dimensionGroup legend {
+  margin-bottom: 5px;
+  padding: 0;
+  color: #25332a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label,
+.received {
+  color: #283b2e;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.required,
+.error {
+  color: #963d31;
+}
+
+.error {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.6rem;
+  border-radius: 7px;
+  background-color: #fffefa;
+}
+
+.control:global(.rt-SelectTrigger),
+.control:global(.rt-Button) {
+  justify-content: space-between;
+}
+
+.control:global(.rt-TextAreaRoot) {
+  min-height: 5.5rem;
+}
+
+.received {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+}
+
+.action {
+  min-height: 34px;
+  max-width: 100%;
+  flex-shrink: 0;
+  white-space: normal;
+}
+
+.calendar {
+  max-inline-size: calc(100vw - 16px);
+}
+
+.calendar :global(.rdp-root) {
+  --rdp-accent-color: #294b36;
+  --rdp-accent-background-color: #edf2e8;
+  --rdp-day-width: clamp(34px, 8.8vw, 42px);
+  --rdp-day-height: var(--rdp-day-width);
+  --rdp-day_button-width: calc(var(--rdp-day-width) - 2px);
+  --rdp-day_button-height: var(--rdp-day_button-width);
+}
+
+@media (min-width: 620px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 619px) {
+  .control:global(.rt-TextFieldRoot) :global(.rt-TextFieldInput),
+  .control:global(.rt-TextAreaRoot) :global(.rt-TextAreaInput),
+  .control:global(.rt-SelectTrigger) {
+    font-size: 16px;
+  }
+}

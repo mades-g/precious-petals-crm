@@ -1,4 +1,4 @@
-import { useState, type FC } from "react";
+import { useRef, useState, type FC } from "react";
 import {
   Badge,
   Box,
@@ -26,6 +26,8 @@ import {
 export type EmailActionsDrawerProps = {
   open: boolean;
   onOpenChange: (next: boolean) => void;
+  onOpenFocus?: (dialog: HTMLElement) => void;
+  onCloseFocus?: (event: Event) => void;
   actions: EmailActionConfig[];
   onSend: (action: EmailActionConfig, note?: string) => Promise<void> | void;
   emailStatus: EmailActionStatus | null;
@@ -159,6 +161,8 @@ const reminderStatusLabel = (summary: RecommendationReminderSummary) => {
 const EmailActionsDrawer: FC<EmailActionsDrawerProps> = ({
   open,
   onOpenChange,
+  onOpenFocus,
+  onCloseFocus,
   actions,
   onSend,
   emailStatus,
@@ -171,6 +175,7 @@ const EmailActionsDrawer: FC<EmailActionsDrawerProps> = ({
   isLogsError,
   recommendationReminder,
 }) => {
+  const dialog = useRef<HTMLDivElement>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   const updateNote = (key: string, value: string) => {
@@ -180,6 +185,12 @@ const EmailActionsDrawer: FC<EmailActionsDrawerProps> = ({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Content
+        ref={dialog}
+        aria-describedby={undefined}
+        onOpenAutoFocus={() => {
+          if (dialog.current) onOpenFocus?.(dialog.current);
+        }}
+        onCloseAutoFocus={onCloseFocus}
         style={{
           width: 420,
           maxWidth: "92vw",
@@ -193,7 +204,7 @@ const EmailActionsDrawer: FC<EmailActionsDrawerProps> = ({
       >
         <Flex direction="column" gap="3">
           <Flex align="center" justify="between">
-            <Heading size="4">Email actions</Heading>
+            <Dialog.Title size="4" mb="0">Email actions</Dialog.Title>
             <Dialog.Close>
               <Button variant="soft">Close</Button>
             </Dialog.Close>

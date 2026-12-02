@@ -55,7 +55,7 @@ func registerAdminRoutes(se *core.ServeEvent, app *pocketbase.PocketBase) {
 			"ok":    true,
 			"users": users,
 		})
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users"))
 
 	se.Router.POST("/api/admin/users/password", func(e *core.RequestEvent) error {
 		if err := requireAdmin(e); err != nil {
@@ -123,7 +123,7 @@ func registerAdminRoutes(se *core.ServeEvent, app *pocketbase.PocketBase) {
 				Role:  memberRoleLabel(record),
 			},
 		})
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users"))
 }
 
 func requireAdmin(e *core.RequestEvent) error {
@@ -144,7 +144,7 @@ func requireAdmin(e *core.RequestEvent) error {
 }
 
 func isAdminUser(record *core.Record) bool {
-	return record != nil && record.GetString("role") == "admin"
+	return record != nil && record.Collection().Name == "users" && record.GetString("role") == "admin"
 }
 
 func memberRoleLabel(record *core.Record) string {

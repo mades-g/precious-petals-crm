@@ -9,5 +9,5 @@ import (
 func registerExportRoutes(se *core.ServeEvent, app *pocketbase.PocketBase) {
 	se.Router.GET("/api/export/orders.xlsx", func(e *core.RequestEvent) error {
 		return handleOrdersExport(app, e)
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users", core.CollectionNameSuperusers))
 }

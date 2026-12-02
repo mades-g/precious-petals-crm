@@ -87,7 +87,17 @@ const sendCustomRouteWithBlob = async (
   }
 };
 
-export const postEmailInvoice = (payload: unknown) =>
+type SendInvoiceRequest = {
+  orderId: string;
+  emailContext: {
+    emailType: string;
+    eventType?: string;
+    templateKey?: string;
+    eventNote?: string;
+  };
+};
+
+export const postEmailInvoice = (payload: SendInvoiceRequest) =>
   sendCustomRoute("/api/email/invoice", payload);
 
 export const postEmailRecommendation = (payload: unknown) =>

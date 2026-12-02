@@ -76,13 +76,9 @@ func registerEmailRoutes(
 	recommendationService := newRecommendationEmailService(app, resend, emailLogoDataURI)
 
 	se.Router.POST("/api/email/invoice", func(e *core.RequestEvent) error {
-		var payload invoicePayload
-		if err := bindPayload(e, &payload); err != nil {
-			return e.JSON(http.StatusBadRequest, map[string]any{
-				"ok":      false,
-				"error":   "Invalid payload.",
-				"details": err.Error(),
-			})
+		payload, err := invoiceFromRequest(e)
+		if err != nil {
+			return err
 		}
 
 		originalTo := strings.TrimSpace(payload.Customer.Email)
@@ -271,7 +267,7 @@ Fri - Sat 9.30-12.30
 		})
 
 		return e.JSON(http.StatusOK, map[string]any{"ok": true})
-	}).Bind(apis.RequireAuth())
+	}).Bind(apis.RequireAuth("users", "_superusers"))
 
 	se.Router.POST("/api/email/recommendation", func(e *core.RequestEvent) error {
 		var payload invoicePayload

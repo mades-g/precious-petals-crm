@@ -1,0 +1,168 @@
+.card {
+  container-type: inline-size;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr));
+  gap: 10px 12px;
+}
+
+.heightTransition {
+  clip-path: inset(-4px);
+}
+
+.historyContent {
+  display: flow-root;
+}
+
+.field {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 4px;
+}
+
+.field > :is(label, span) {
+  color: #526053;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.field :is(input, button) {
+  min-width: 0;
+}
+
+.dateField {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dateField > button:first-child {
+  flex: 1;
+  justify-content: start;
+}
+
+.dateField > button:last-child:not(:first-child) {
+  flex: none;
+}
+
+.calendar:global(.rt-PopoverContent) {
+  max-width: calc(100vw - 16px);
+}
+
+.calendar :global(.rdp-root) {
+  --rdp-day-width: clamp(29px, 10vw, 40px);
+  --rdp-day-height: clamp(29px, 10vw, 40px);
+  --rdp-day_button-width: var(--rdp-day-width);
+  --rdp-day_button-height: var(--rdp-day-height);
+  --rdp-nav_button-width: 28px;
+  --rdp-nav_button-height: 30px;
+  --rdp-nav-height: 32px;
+  --rdp-accent-color: #294b36;
+}
+
+.notes {
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.error {
+  margin-top: 9px;
+  color: #8b4033;
+  font-size: 13px;
+}
+
+.saveMessage {
+  color: #294b36;
+  font-size: 13px;
+}
+
+.saveMessage:empty {
+  position: absolute;
+}
+
+.history {
+  display: grid;
+  gap: 9px;
+}
+
+.historyList {
+  display: grid;
+  gap: 9px;
+  padding: 0;
+  list-style: none;
+}
+
+.historyItem {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e5e5dd;
+  border-radius: 9px;
+  background-color: #fffefa;
+}
+
+.historyItemHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 7px 9px;
+}
+
+.historyItemHeader h4 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.historyItemHeader p {
+  margin-top: 2px;
+  color: #526053;
+  font-size: 12px;
+}
+
+.historyItemHeader strong {
+  color: #294b36;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.editButton[hidden] {
+  display: none;
+}
+
+.historyDetails {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: 7px 10px;
+  margin-top: 9px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.historyDetails dt {
+  color: #526053;
+}
+
+.historyDetails dd {
+  margin-top: 2px;
+}
+
+.editForm {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e5e5dd;
+}
+
+@container (max-width: 350px) {
+  .actions button {
+    min-height: 36px;
+  }
+}

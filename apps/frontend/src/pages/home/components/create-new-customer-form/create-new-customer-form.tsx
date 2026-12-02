@@ -1,6 +1,6 @@
 import * as Form from "@radix-ui/react-form";
-import { type FC, type ReactNode, useEffect, useMemo } from "react";
-import { useForm, FormProvider, type SubmitHandler } from "react-hook-form";
+import type { FC, ReactNode } from "react";
+import { useForm, FormProvider, type SubmitErrorHandler, type UseFormSetError } from "react-hook-form";
 
 import type {
   OrderFrameItemsFrameMountColourOptions,
@@ -69,47 +69,40 @@ export type CreateOrderFormValues = {
 type CreateNewCustomerFormProps = {
   children: ReactNode;
   formId: string;
-  onValidSubmit: SubmitHandler<CreateOrderFormValues>;
+  onValidSubmit: (
+    values: CreateOrderFormValues,
+    setFieldError: UseFormSetError<CreateOrderFormValues>,
+  ) => void | Promise<void>;
+  onInvalidSubmit?: SubmitErrorHandler<CreateOrderFormValues>;
   defaultValues?: Partial<CreateOrderFormValues>;
-  isOpen?: boolean;
 };
 
 const CreateNewCustomerForm: FC<CreateNewCustomerFormProps> = ({
   children,
   formId,
   onValidSubmit,
+  onInvalidSubmit,
   defaultValues,
-  isOpen = false,
 }) => {
-  const mergedDefaultValues = useMemo(
-    () =>
-      ({
-        bouquets: [],
-        hasPaperweight: false,
-        paperweightQuantity: null,
-        paperweightPrice: null,
-        deliverySameAsBilling: true,
-        paperweightReceived: false,
-        ...defaultValues,
-      }) as CreateOrderFormValues,
-    [defaultValues],
-  );
-
   const methods = useForm<CreateOrderFormValues>({
     mode: "onBlur",
-    defaultValues: mergedDefaultValues,
+    defaultValues: {
+      bouquets: [],
+      hasPaperweight: false,
+      paperweightQuantity: null,
+      paperweightPrice: null,
+      deliverySameAsBilling: true,
+      paperweightReceived: false,
+      ...defaultValues,
+    },
   });
-
-  const { handleSubmit, reset } = methods;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    reset(mergedDefaultValues);
-  }, [isOpen, mergedDefaultValues, reset]);
 
   return (
     <Form.Root asChild>
-      <form id={formId} onSubmit={handleSubmit(onValidSubmit)}>
+      <form
+        id={formId}
+        onSubmit={methods.handleSubmit((values) => onValidSubmit(values, methods.setError), onInvalidSubmit)}
+      >
         <FormProvider {...methods}>{children}</FormProvider>
       </form>
     </Form.Root>

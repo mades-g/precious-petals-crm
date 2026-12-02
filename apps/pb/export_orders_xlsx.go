@@ -800,11 +800,11 @@ func resolveDateRange(fromParam, toParam string) (time.Time, time.Time, error) {
 	return from, to, nil
 }
 
-func fetchRecordsByIds(app *pocketbase.PocketBase, collection string, ids []string) ([]*core.Record, error) {
+func fetchRecordsByIds(app core.App, collection string, ids []string) ([]*core.Record, error) {
 	return fetchRecordsByField(app, collection, "id", ids)
 }
 
-func fetchRecordsByField(app *pocketbase.PocketBase, collection, field string, ids []string) ([]*core.Record, error) {
+func fetchRecordsByField(app core.App, collection, field string, ids []string) ([]*core.Record, error) {
 	if len(ids) == 0 {
 		return []*core.Record{}, nil
 	}
